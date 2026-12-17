@@ -285,6 +285,7 @@ shows_slot = "Aquí solo aparecen las particiones de super de la ranura actual {
 shows = "Aquí solo aparecen las particiones de super, todas montadas en modo de solo lectura."
 failed = "No se pudo montar {base}: {detail}"
 unmount_failed = "No se pudo desmontar {base}: {detail}"
+read_only = "Solo lectura"
 first = "Primero monta la partición {base} en Montar"
 first_then_retry = "Monta la partición {base} en Montar y vuelve a intentarlo."
 

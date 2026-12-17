@@ -285,6 +285,7 @@ shows_slot = "Qui compaiono solo le partizioni in super dello slot attuale {slot
 shows = "Qui compaiono solo le partizioni in super, tutte montate in sola lettura."
 failed = "Impossibile montare {base}: {detail}"
 unmount_failed = "Impossibile smontare {base}: {detail}"
+read_only = "Sola lettura"
 first = "Monta prima la partizione {base} in “Monta”"
 first_then_retry = "Monta la partizione {base} in “Monta”, quindi riprova."
 

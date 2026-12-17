@@ -333,6 +333,7 @@ shows_slot = "Only the current slot {slot}'s partitions in super show here, all 
 shows = "Only partitions in super show here, all mounted read-only."
 failed = "Couldn't mount {base}: {detail}"
 unmount_failed = "Couldn't unmount {base}: {detail}"
+read_only = "Read-only"
 # What work that takes a partition asks while it is not mounted.
 first = "Mount the {base} partition in Mount first"
 first_then_retry = "Mount the {base} partition in Mount, then try again."

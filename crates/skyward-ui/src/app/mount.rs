@@ -11,6 +11,9 @@ pub struct MountRow {
     pub base: String,
     pub point: String,
     pub mounted: bool,
+    /// Mounted read-only: ntfs-3g will not write a volume Windows left
+    /// dirty or hibernated, and mounts it read-only instead.
+    pub read_only: bool,
     /// The programs using it, which keep it from being unmounted.
     pub holders: Vec<String>,
 }
@@ -71,8 +74,8 @@ mod tests {
         i.snapshot = SnapshotState::Snapshotted;
         let mut app = opened(Screen::Mount, &f, &i);
         app.set_mounts(Ok(vec![
-            MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: false, holders: Vec::new() },
-            MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: Vec::new() },
+            MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: false, holders: Vec::new() , read_only: false },
+            MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: Vec::new() , read_only: false },
         ]));
         let frame = app.frame(&f, &i);
         assert_eq!(frame.hits.iter().map(|h| h.action).collect::<Vec<_>>(), [Action::MountToggle(0), Action::MountToggle(1)]);
@@ -84,8 +87,8 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Mount, &f, &i);
         app.set_mounts(Ok(vec![
-            MountRow { base: "system".into(), point: "/mnt/system".into(), mounted: true, holders: Vec::new() },
-            MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: false, holders: Vec::new() },
+            MountRow { base: "system".into(), point: "/mnt/system".into(), mounted: true, holders: Vec::new() , read_only: false },
+            MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: false, holders: Vec::new() , read_only: false },
         ]));
         let frame = app.frame(&f, &i);
         assert!(frame.hits.iter().any(|h| h.action == Action::MountToggle(0)), "the first partition has a toggle");
@@ -102,8 +105,8 @@ mod tests {
         let mut app = opened(Screen::Mount, &f, &i);
         let held = vec!["touch_report".to_string(), "touchsensor".to_string()];
         app.set_mounts(Ok(vec![
-            MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: held },
-            MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: true, holders: Vec::new() },
+            MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, read_only: false, holders: held },
+            MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: true, holders: Vec::new() , read_only: false },
         ]));
         let frame = app.frame(&f, &i);
         assert!(matches!(frame.hits[0].action, Action::Unavailable(_)), "the programs using odm keep it");
@@ -118,7 +121,7 @@ mod tests {
     fn a_failed_mount_stays_on_the_page_until_the_next_try() {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Mount, &f, &i);
-        app.set_mounts(Ok(vec![MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: false, holders: Vec::new() }]));
+        app.set_mounts(Ok(vec![MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: false, holders: Vec::new() , read_only: false }]));
         let failure = MountFailure { mounting: true, base: "vendor".into(), detail: "mount vendor_b: no filesystem".into() };
         app.mount_failed(failure.clone());
         assert_eq!(app.state.mount_failure, Some(failure.clone()));
@@ -142,7 +145,7 @@ mod tests {
     fn a_control_that_cannot_work_explains_itself() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Mount, W, H, PPD);
-        app.set_mounts(Ok(vec![MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: vec!["qseecomd".into()] }]));
+        app.set_mounts(Ok(vec![MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: vec!["qseecomd".into()] , read_only: false }]));
         tap(&mut app, &f, &i, Action::Unavailable("无法卸载正在使用的分区"));
         assert_eq!(app.toast.as_ref().map(|t| t.0.as_str()), Some("无法卸载正在使用的分区"));
         // Once the row tapped has faded back, only the message waits.

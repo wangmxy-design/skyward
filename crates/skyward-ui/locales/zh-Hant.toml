@@ -285,6 +285,7 @@ shows_slot = "僅顯示目前槽位 {slot} 在 super 中的分割區，掛載後
 shows = "僅顯示 super 中的分割區，掛載後均為唯讀。"
 failed = "掛載 {base} 失敗：{detail}"
 unmount_failed = "卸載 {base} 失敗：{detail}"
+read_only = "唯讀"
 first = "請先在「掛載」中掛載 {base} 分割區"
 first_then_retry = "請先在「掛載」中掛載 {base} 分割區後重試。"
 

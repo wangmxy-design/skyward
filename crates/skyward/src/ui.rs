@@ -1129,6 +1129,7 @@ fn read_mounts(services: &[Service], other: &[String]) -> Result<Vec<skyward_ui:
             base,
             point: point.display().to_string(),
             mounted: mounted.is_some(),
+            read_only: read_only_at(&point),
             holders: using.into_iter().collect(),
         });
     }
@@ -1140,16 +1141,37 @@ fn read_mounts(services: &[Service], other: &[String]) -> Result<Vec<skyward_ui:
             continue;
         }
         let point = PathBuf::from("/mnt").join(name);
-        rows.push(MountRow { base: name.clone(), point: point.display().to_string(), mounted: mounted_at(&point), holders: Vec::new() });
+        rows.push(MountRow {
+            base: name.clone(),
+            point: point.display().to_string(),
+            mounted: mounted_at(&point),
+            read_only: read_only_at(&point),
+            holders: Vec::new(),
+        });
     }
     Ok(rows)
 }
 
 /// Whether something is mounted at `point`, as the kernel's table says.
 fn mounted_at(point: &Path) -> bool {
+    mounted_options(point).is_some()
+}
+
+/// Whether what is mounted at `point` is mounted read-only.
+fn read_only_at(point: &Path) -> bool {
+    mounted_options(point).is_some_and(|options| options.split(',').any(|option| option == "ro"))
+}
+
+/// The options `/proc/mounts` gives what is mounted at `point`, where
+/// something is mounted there.
+fn mounted_options(point: &Path) -> Option<String> {
     let said = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     let want = point.display().to_string();
-    said.lines().any(|line| line.split_whitespace().nth(1) == Some(want.as_str()))
+    said.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let _device = fields.next()?;
+        (fields.next()? == want).then(|| fields.next().unwrap_or_default().to_string())
+    })
 }
 
 /// The partitions of the system in the other slot that the mount page
@@ -1158,9 +1180,12 @@ fn other_partitions(cfg: &DeviceConfig) -> Vec<String> {
     cfg.other_slot.as_ref().map(|other| other.partitions.clone()).unwrap_or_default()
 }
 
-/// Mount the partition `name` of the system in the other slot read-only:
-/// by the kernel where it knows the filesystem, and through ntfs-3g in the
-/// image where the partition is NTFS, which the kernel has no driver for.
+/// Mount the partition `name` of the system in the other slot, read and
+/// written: by the kernel where it knows the filesystem, and through
+/// ntfs-3g in the image where the partition is NTFS, which the kernel has
+/// no driver for. Windows may have left the volume dirty or hibernated, in
+/// which case ntfs-3g refuses to write to it: it is then mounted read-only,
+/// and the mount page says so.
 fn mount_other(name: &str) -> Result<()> {
     let device = PathFile::by_name(name);
     let at = PathBuf::from("/mnt").join(name);
@@ -1168,22 +1193,47 @@ fn mount_other(name: &str) -> Result<()> {
     let filesystem = skyward_block::probe::filesystem(&device)?.unwrap_or_default();
     match filesystem.as_str() {
         "vfat" | "exfat" | "ext4" | "f2fs" => {
-            skyward_block::mount::mount(&device, &at, &filesystem, &["ro".to_string()])?;
+            if skyward_block::mount::mount(&device, &at, &filesystem, &[]).is_err() {
+                // A volume Windows left in a state the kernel will not write:
+                // read it instead, and say which way it went in.
+                skyward_block::mount::mount(&device, &at, &filesystem, &["ro".to_string()])?;
+                let _ = skyward_sys::kmsg(&format!("the other slot's {name} mounts read-only only"));
+            }
         }
         "ntfs" => {
-            let said = std::process::Command::new("/system/bin/mount.ntfs")
-                .arg(&device)
-                .arg(&at)
-                .arg("-o")
-                .arg("ro")
-                .env("LD_LIBRARY_PATH", "/system/lib64")
-                .status()
-                .context("run /system/bin/mount.ntfs")?;
-            ensure!(said.success(), "mount.ntfs said {said}");
+            if let Err(why) = ntfs_mount(&device, &at, false) {
+                ntfs_mount(&device, &at, true).map_err(|read_only| anyhow::anyhow!("{why}; read-only: {read_only}"))?;
+                let _ = skyward_sys::kmsg(&format!("the other slot's {name} mounts read-only only: {why}"));
+            }
         }
         other => anyhow::bail!("{name} holds {other:?}, which the recovery cannot mount"),
     }
     Ok(())
+}
+
+/// Mount an NTFS partition with the ntfs-3g in the image, read and written
+/// or read-only; what it said where it would not mount it. It says it in
+/// the log, as it forks into the background once it has mounted.
+fn ntfs_mount(device: &Path, at: &Path, read_only: bool) -> Result<(), String> {
+    let log = PathBuf::from("/tmp").join(format!("ntfs-3g-{}.log", at.file_name().unwrap_or_default().to_string_lossy()));
+    let said = std::fs::File::create(&log).map_err(|e| format!("make {}: {e}", log.display()))?;
+    let kept = said.try_clone().map_err(|e| format!("{}: {e}", log.display()))?;
+    let mut command = std::process::Command::new("/system/bin/mount.ntfs");
+    command.arg(device).arg(at).env("LD_LIBRARY_PATH", "/system/lib64");
+    if read_only {
+        command.arg("-o").arg("ro");
+    }
+    let ran = command
+        .stdin(std::process::Stdio::null())
+        .stdout(kept)
+        .stderr(said)
+        .status()
+        .map_err(|e| format!("run /system/bin/mount.ntfs: {e}"))?;
+    if ran.success() {
+        return Ok(());
+    }
+    let told = std::fs::read_to_string(&log).unwrap_or_default();
+    Err(format!("mount.ntfs said {ran}: {}", told.trim()))
 }
 
 /// Where a partition of the phone is by its name, such as `win`.
@@ -1544,6 +1594,7 @@ impl<'a> Pages<'a> {
         };
         let mut app = App::new(first, w, h, cfg.display.density as f32 / 160.0);
         app.set_screen_corners(cfg.display.corner_radius as f32);
+        app.set_haptics(haptics.is_some());
         // The settings kept from the starts before, read before the port came
         // up, are back before the first frame, and before file transfer
         // starts with its switch and the time zone. The pages speak the

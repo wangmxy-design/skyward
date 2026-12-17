@@ -95,11 +95,16 @@ side's own switch, or `fastboot set_active a`.
 ## The Windows partitions on the mount page
 
 `esp` (vfat) and `win` (NTFS) are the other slot's partitions the mount page lists as well, put
-there from `[other_slot] partitions`. Both are mounted read-only under `/mnt`: vfat by the kernel,
-NTFS through the `ntfs-3g` the image carries - `mount.ntfs`, `libntfs-3g.so` and `libfuse-lite.so`
-from the device's own recovery, as the kernel has no NTFS driver at all (its filesystems are vfat,
-exfat and fuse). The switch on the row mounts and unmounts the same way the slot's own partitions
-do.
+there from `[other_slot] partitions`. Both are mounted read and written under `/mnt`: vfat by the
+kernel, NTFS through the `ntfs-3g` the image carries - `mount.ntfs`, `libntfs-3g.so` and
+`libfuse-lite.so` from the device's own recovery, as the kernel has no NTFS driver at all (its
+filesystems are vfat, exfat and fuse). The switch on the row mounts and unmounts the same way the
+slot's own partitions do.
+
+Where Windows left the volume dirty or hibernated (Fast Startup, a crash), ntfs-3g refuses to
+write to it: the row is then mounted read-only instead, with `Read-only` beside its mount point,
+and the reason is logged. `force` on the ntfs-3g command line would write anyway and
+`remove_hiberfile` would drop the hibernation file; neither is done from the pages.
 
 ## Packing
 

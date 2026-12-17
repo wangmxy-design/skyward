@@ -47,6 +47,9 @@ pub struct State {
     /// pages tell how far each zone is from UTC.
     pub now: i64,
     pub vibrate: bool,
+    /// The phone has a vibration motor to play: the settings page leaves
+    /// the vibration controls out where it has none.
+    pub haptics: bool,
     /// How strongly the motor taps, from 0 at the slider's left end to 1
     /// at its right.
     pub vibration: f32,
@@ -280,6 +283,7 @@ impl Default for State {
             system_zone: None,
             now: 0,
             vibrate: true,
+            haptics: true,
             vibration: SLIDER_START,
             file_transfer: true,
             adb: true,

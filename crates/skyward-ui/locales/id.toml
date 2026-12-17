@@ -285,6 +285,7 @@ shows_slot = "Di sini hanya ditampilkan partisi di super milik slot saat ini ({s
 shows = "Di sini hanya ditampilkan partisi di super, semuanya di-mount sebagai hanya baca."
 failed = "Tidak dapat me-mount {base}: {detail}"
 unmount_failed = "Tidak dapat meng-unmount {base}: {detail}"
+read_only = "Hanya baca"
 first = "Mount dulu partisi {base} di Mount"
 first_then_retry = "Mount partisi {base} di Mount, lalu coba lagi."
 

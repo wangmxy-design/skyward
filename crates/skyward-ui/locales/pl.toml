@@ -285,6 +285,7 @@ shows_slot = "Widoczne są tylko partycje bieżącego slotu {slot} w super, wszy
 shows = "Widoczne są tylko partycje w super, wszystkie montowane tylko do odczytu."
 failed = "Nie udało się zamontować {base}: {detail}"
 unmount_failed = "Nie udało się odmontować {base}: {detail}"
+read_only = "Tylko do odczytu"
 first = "Najpierw zamontuj {base} na stronie „Montowanie”"
 first_then_retry = "Zamontuj partycję {base} na stronie „Montowanie” i spróbuj ponownie."
 

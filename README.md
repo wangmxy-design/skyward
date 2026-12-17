@@ -17,7 +17,7 @@ uke 的 3200×2136 屏正好命中。这个 fork 补的是这台机器特有的�
 | 息屏 / 唤醒 | ✅ | 电源键正常；显示链路不关，只关背光 |
 | WLAN | ✅ | QCA6750 / icnss2，可扫描并连接；MAC 用 persist 里的出厂值，与安卓一致 |
 | 双系统 | ✅ | 槽位 B 的 Windows（Mu UEFI + esp/win）会在双系统页列出，可切槽位 |
-| 挂 Windows 分区 | ✅ | 挂载页多出 `esp`、`win` 两行，打开开关即可只读挂载（NTFS 走镜像内 ntfs-3g） |
+| 挂 Windows 分区 | ✅ | 挂载页多出 `esp`、`win` 两行，打开开关即可读写挂载（NTFS 走镜像内 ntfs-3g；卷不干净时自动退只读并标注） |
 | 分区 / 备份 / 安装 ROM | ✅ | 上游功能 |
 | ADB / fastbootd / MTP | ✅ | 上游功能 |
 

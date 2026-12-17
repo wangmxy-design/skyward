@@ -285,6 +285,7 @@ shows_slot = "Chỉ hiện các phân vùng trong super của khe hiện tại {
 shows = "Chỉ hiện các phân vùng trong super, tất cả đều gắn kết chỉ đọc."
 failed = "Không gắn kết được {base}: {detail}"
 unmount_failed = "Không ngắt gắn kết được {base}: {detail}"
+read_only = "Chỉ đọc"
 first = "Hãy gắn kết phân vùng {base} trong mục Gắn kết trước"
 first_then_retry = "Hãy gắn kết phân vùng {base} trong mục Gắn kết rồi thử lại."
 

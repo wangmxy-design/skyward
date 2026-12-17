@@ -2197,7 +2197,7 @@ fn sample_mounts(unmounted: &[&str]) -> Vec<MountRow> {
         .map(|&(base, point)| {
             let mounted = !unmounted.contains(&base);
             let holders = if mounted && base == "odm" { vec!["touch_report".into(), "touchsensor".into()] } else { Vec::new() };
-            MountRow { base: base.into(), point: point.into(), mounted, holders }
+            MountRow { base: base.into(), point: point.into(), mounted, read_only: false, holders }
         })
         .collect()
 }

@@ -285,6 +285,7 @@ shows_slot = "Seules les partitions de super du slot actuel {slot} s’affichent
 shows = "Seules les partitions de super s’affichent ici, toutes montées en lecture seule."
 failed = "Impossible de monter {base}\u00A0: {detail}"
 unmount_failed = "Impossible de démonter {base}\u00A0: {detail}"
+read_only = "Lecture seule"
 first = "Montez d’abord la partition {base} dans «\u00A0Montage\u00A0»"
 first_then_retry = "Montez la partition {base} dans «\u00A0Montage\u00A0», puis réessayez."
 

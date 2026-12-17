@@ -1582,6 +1582,15 @@ impl App {
         self.corners = radius;
     }
 
+    /// Whether there is a vibration motor to play: a phone without one
+    /// keeps the vibration controls off its settings page.
+    pub fn set_haptics(&mut self, on: bool) {
+        if self.state.haptics != on {
+            self.state.haptics = on;
+            self.refresh();
+        }
+    }
+
     pub fn theme(&self) -> Theme {
         let w = self.pane_w();
         if self.state.dark {

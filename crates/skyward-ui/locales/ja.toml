@@ -285,6 +285,7 @@ shows_slot = "現在のスロット {slot} の super 内パーティションの
 shows = "super 内のパーティションのみが表示され、すべて読み取り専用でマウントされます。"
 failed = "{base} をマウントできませんでした：{detail}"
 unmount_failed = "{base} をマウント解除できませんでした：{detail}"
+read_only = "読み取り専用"
 first = "先に「マウント」で {base} パーティションをマウントしてください"
 first_then_retry = "「マウント」で {base} パーティションをマウントしてから、もう一度お試しください。"
 
