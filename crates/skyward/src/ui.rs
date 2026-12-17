@@ -1105,7 +1105,7 @@ fn read_folder(path: &Path) -> Result<Vec<FileRow>> {
 /// A mounted partition is in use when a program holds it, or when one of
 /// `services` this phone's build of the hardware runs is run from it: those
 /// are started again from there whenever they end.
-fn read_mounts(services: &[Service]) -> Result<Vec<skyward_ui::app::MountRow>> {
+fn read_mounts(services: &[Service], other: &[String]) -> Result<Vec<skyward_ui::app::MountRow>> {
     use skyward_ui::app::MountRow;
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     let shown = skyward_vab::mounted_partitions(slot)?;
@@ -1132,7 +1132,66 @@ fn read_mounts(services: &[Service]) -> Result<Vec<skyward_ui::app::MountRow>> {
             holders: using.into_iter().collect(),
         });
     }
+    // A system in the other slot keeps its partitions outside super, such as
+    // Windows' esp and win: they are listed after the slot's own.
+    for name in other {
+        let device = Path::new("/dev/block/by-name").join(name);
+        if !device.exists() {
+            continue;
+        }
+        let point = PathBuf::from("/mnt").join(name);
+        rows.push(MountRow { base: name.clone(), point: point.display().to_string(), mounted: mounted_at(&point), holders: Vec::new() });
+    }
     Ok(rows)
+}
+
+/// Whether something is mounted at `point`, as the kernel's table says.
+fn mounted_at(point: &Path) -> bool {
+    let said = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let want = point.display().to_string();
+    said.lines().any(|line| line.split_whitespace().nth(1) == Some(want.as_str()))
+}
+
+/// The partitions of the system in the other slot that the mount page
+/// lists.
+fn other_partitions(cfg: &DeviceConfig) -> Vec<String> {
+    cfg.other_slot.as_ref().map(|other| other.partitions.clone()).unwrap_or_default()
+}
+
+/// Mount the partition `name` of the system in the other slot read-only:
+/// by the kernel where it knows the filesystem, and through ntfs-3g in the
+/// image where the partition is NTFS, which the kernel has no driver for.
+fn mount_other(name: &str) -> Result<()> {
+    let device = PathFile::by_name(name);
+    let at = PathBuf::from("/mnt").join(name);
+    std::fs::create_dir_all(&at).with_context(|| format!("make {}", at.display()))?;
+    let filesystem = skyward_block::probe::filesystem(&device)?.unwrap_or_default();
+    match filesystem.as_str() {
+        "vfat" | "exfat" | "ext4" | "f2fs" => {
+            skyward_block::mount::mount(&device, &at, &filesystem, &["ro".to_string()])?;
+        }
+        "ntfs" => {
+            let said = std::process::Command::new("/system/bin/mount.ntfs")
+                .arg(&device)
+                .arg(&at)
+                .arg("-o")
+                .arg("ro")
+                .env("LD_LIBRARY_PATH", "/system/lib64")
+                .status()
+                .context("run /system/bin/mount.ntfs")?;
+            ensure!(said.success(), "mount.ntfs said {said}");
+        }
+        other => anyhow::bail!("{name} holds {other:?}, which the recovery cannot mount"),
+    }
+    Ok(())
+}
+
+/// Where a partition of the phone is by its name, such as `win`.
+struct PathFile;
+impl PathFile {
+    fn by_name(name: &str) -> PathBuf {
+        Path::new("/dev/block/by-name").join(name)
+    }
 }
 
 /// What the phone's boot control holds of the slots, or why it cannot be
@@ -2142,7 +2201,7 @@ impl<'a> Pages<'a> {
     /// The mount page shows the partitions as they are when it opens and
     /// after each change; why they cannot be read is the page's to say.
     fn mounts(&self) -> Result<Vec<skyward_ui::app::MountRow>, String> {
-        read_mounts(self.programs).map_err(|e| format!("{e:#}"))
+        read_mounts(self.programs, &other_partitions(self.cfg)).map_err(|e| format!("{e:#}"))
     }
 }
 
@@ -3101,15 +3160,25 @@ impl Pages<'_> {
             // A partition that will not mount, or is in use, is the
             // page's to report; the recovery carries on.
             Effect::Mount(base) => {
-                let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-                if let Err(e) = skyward_vab::mount_one(slot, &base) {
+                let done: anyhow::Result<()> = if other_partitions(self.cfg).iter().any(|p| p == &base) {
+                    mount_other(&base)
+                } else {
+                    let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+                    skyward_vab::mount_one(slot, &base).map(|_| ())
+                };
+                if let Err(e) = done {
                     self.app.mount_failed(MountFailure { mounting: true, base, detail: format!("{e:#}") });
                 }
                 self.app.set_mounts(self.mounts());
             }
             Effect::Unmount(base) => {
-                let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-                if let Err(e) = skyward_vab::unmount_one(slot, &base) {
+                let done: anyhow::Result<()> = if other_partitions(self.cfg).iter().any(|p| p == &base) {
+                    skyward_block::mount::umount(&PathBuf::from("/mnt").join(&base))
+                } else {
+                    let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+                    skyward_vab::unmount_one(slot, &base)
+                };
+                if let Err(e) = done {
                     self.app.mount_failed(MountFailure { mounting: false, base, detail: format!("{e:#}") });
                 }
                 self.app.set_mounts(self.mounts());

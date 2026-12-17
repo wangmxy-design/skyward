@@ -92,6 +92,15 @@ Note that a recovery is not reachable while slot B starts: the bootloader there 
 payload and never looks at the recovery partition, so coming back from Windows means the Windows
 side's own switch, or `fastboot set_active a`.
 
+## The Windows partitions on the mount page
+
+`esp` (vfat) and `win` (NTFS) are the other slot's partitions the mount page lists as well, put
+there from `[other_slot] partitions`. Both are mounted read-only under `/mnt`: vfat by the kernel,
+NTFS through the `ntfs-3g` the image carries - `mount.ntfs`, `libntfs-3g.so` and `libfuse-lite.so`
+from the device's own recovery, as the kernel has no NTFS driver at all (its filesystems are vfat,
+exfat and fuse). The switch on the row mounts and unmounts the same way the slot's own partitions
+do.
+
 ## Packing
 
 ```
