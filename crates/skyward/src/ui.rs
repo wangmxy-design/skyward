@@ -3205,16 +3205,15 @@ impl Pages<'_> {
                 let task = updates::Task::CheckSkyward { probe, codename: cfg.device.codename.clone() };
                 self.skyward_checker = Some(updates::Worker::start(task, self.servers.clone())?);
             }
-            // The zip goes into the recovery's own folder, which is
-            // in memory, before its image goes into the recovery
-            // partitions.
-            Effect::UpdateSkyward(build) => {
+            // The build goes into the recovery's own folder, which is in
+            // memory, before its image goes into the recovery partitions.
+            Effect::UpdateSkyward(build, route) => {
                 ensure!(self.skyward_updater.is_none(), "Skyward is being updated already");
                 ensure!(self.installer.is_none(), "an installer is running already");
                 skyward_sys::kmsg(&format!("updating Skyward to {}", build.name))?;
                 let path = Path::new(skyward_sys::RUN).join(&build.name);
                 let probe = cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.probe.clone();
-                let task = updates::Task::UpdateSkyward { build, probe, codename: cfg.device.codename.clone(), path };
+                let task = updates::Task::UpdateSkyward { build, probe, codename: cfg.device.codename.clone(), path, route };
                 self.skyward_updater = Some(updates::Worker::start(task, self.servers.clone())?);
             }
             Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),

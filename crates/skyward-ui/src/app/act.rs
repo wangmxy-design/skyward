@@ -659,7 +659,7 @@ impl App {
             }
             // The build goes into the recovery partitions an install may
             // write too, so one waits for the other.
-            Action::UpdateSkyward => {
+            Action::UpdateSkyward(route) => {
                 let build = self.state.skyward_newest().and_then(|n| n.build.clone()).expect("the update is offered for the newest release's build");
                 if !self.state.online() {
                     self.open(Screen::Wlan);
@@ -672,7 +672,7 @@ impl App {
                 if !self.state.updating_skyward() {
                     self.state.skyward_job = Some(SkywardJob { stage: None, rate: 0, waiting: false, outcome: None, stopping: false });
                     self.refresh();
-                    return vec![Effect::UpdateSkyward(build)];
+                    return vec![Effect::UpdateSkyward(build, route)];
                 }
             }
             // Only the download stops: writing, once begun, goes on to its

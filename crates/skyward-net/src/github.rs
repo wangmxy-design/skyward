@@ -39,11 +39,44 @@ pub struct Build {
 }
 
 impl Build {
-    /// Where to download the zip from, in the order to try: the file's own
-    /// short-lived address, where GitHub's API gave one, then the release's
-    /// link on github.com, which some networks do not reach.
-    pub fn sources(&self, located: Option<String>) -> Vec<String> {
-        located.into_iter().chain([self.link.clone()]).collect()
+    /// Where to download the file from, in the order to try: for GitHub
+    /// itself, the file's own short-lived address where GitHub's API gave
+    /// one, then the release's link on github.com, which some networks do
+    /// not reach; for a mirror, the mirror prefixed to that link first,
+    /// with the link itself kept as the fallback.
+    pub fn sources(&self, located: Option<String>, route: Route) -> Vec<String> {
+        match route.mirror_prefix() {
+            Some(prefix) => vec![format!("{prefix}{}", self.link), self.link.clone()],
+            None => located.into_iter().chain([self.link.clone()]).collect(),
+        }
+    }
+}
+
+/// Where an update's file is fetched from: GitHub's own addresses, or one
+/// of the two mirrors that take the release's link on github.com after
+/// their prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    Official,
+    Mirror(usize),
+}
+
+/// The two mirrors an update may use, in the order the page lists them.
+/// `gh-proxy.org` was measured fastest from the tablet; `gh-proxy.com` is
+/// the other.
+pub const MIRRORS: [&str; 2] = ["https://gh-proxy.org/", "https://gh-proxy.com/"];
+
+impl Route {
+    /// The three choices a page offers: GitHub itself, then the mirrors.
+    pub const CHOICES: [Route; 3] = [Route::Official, Route::Mirror(0), Route::Mirror(1)];
+
+    /// The prefix a mirror puts in front of the release's link; none for
+    /// GitHub's own addresses.
+    pub fn mirror_prefix(self) -> Option<&'static str> {
+        match self {
+            Route::Official => None,
+            Route::Mirror(index) => MIRRORS.get(index).copied(),
+        }
     }
 }
 
@@ -215,8 +248,10 @@ mod tests {
     fn a_zip_is_downloaded_from_where_github_sends_it_then_from_its_link() {
         let build = newest(ANSWERED_013, "ishtar", "0.1.2").unwrap().build.unwrap();
         let link = "https://github.com/kirklin/skyward/releases/download/v0.1.3/skyward-v0.1.3-ishtar-OS3.0.308.0.WMACNXM.zip";
-        assert_eq!(build.sources(Some("https://release-assets.githubusercontent.com/a?sig=1".into())), ["https://release-assets.githubusercontent.com/a?sig=1", link]);
-        assert_eq!(build.sources(None), [link], "where GitHub's API gave no address");
+        assert_eq!(build.sources(Some("https://release-assets.githubusercontent.com/a?sig=1".into()), Route::Official), ["https://release-assets.githubusercontent.com/a?sig=1", link]);
+        assert_eq!(build.sources(None, Route::Official), [link], "where GitHub's API gave no address");
+        assert_eq!(build.sources(None, Route::Mirror(0)), [format!("https://gh-proxy.org/{link}"), link.to_string()], "a mirror takes the link, which stays as the fallback");
+        assert_eq!(build.sources(Some("https://x/".into()), Route::Mirror(1)), [format!("https://gh-proxy.com/{link}"), link.to_string()]);
     }
 
     /// A server on this computer that answers one request with `answer`,

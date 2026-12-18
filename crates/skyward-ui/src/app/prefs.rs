@@ -576,7 +576,7 @@ mod tests {
         tap_back(&mut app, &f, &i, 0);
         app.tick(1000);
         assert_eq!((app.screen(), &*app.frame(&f, &i).title), (Screen::Settings, "設定"), "and so does the page gone back to");
-        app.set_mounts(Ok(vec![MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: vec!["qseecomd".into()] }]));
+        app.set_mounts(Ok(vec![MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, read_only: false, holders: vec!["qseecomd".into()] }]));
         tap(&mut app, &f, &i, Action::Open(Screen::Language));
         tap(&mut app, &f, &i, Action::Language(Lang::En));
         tap_back(&mut app, &f, &i, 0);
