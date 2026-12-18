@@ -231,6 +231,16 @@ enum Cmd {
 }
 
 fn main() -> Result<()> {
+    // A panic leaves a line behind before the process aborts, so a page that
+    // brings one down says where in the next start's log.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let told = format!("{info}\n");
+        let _ = std::fs::write("/skyward/run/panic.txt", &told);
+        let _ = std::fs::write("/metadata/skyward/panic.txt", &told);
+        let _ = skyward_sys::kmsg(&format!("a thread panicked: {info}"));
+        default_hook(info);
+    }));
     // init starts the recovery service by path with no arguments. Given
     // arguments, the binary is asked for one of its commands instead: a
     // second recovery started over a running one takes the USB port down
