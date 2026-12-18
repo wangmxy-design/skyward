@@ -43,6 +43,11 @@ pub mod ramdisk {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct DeviceConfig {
+    /// The release tag this image was packed for, where the port tags its
+    /// releases by day (`uke-YYYYMMDD`): the update check then sees that
+    /// the newest release is the one running.
+    #[serde(default)]
+    pub release_tag: Option<String>,
     pub device: Device,
     #[serde(default)]
     pub display: Display,

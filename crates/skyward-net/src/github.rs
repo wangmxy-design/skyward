@@ -105,23 +105,25 @@ struct Message {
 
 /// The newest release that `answer`, GitHub's answer at [`LATEST`], tells
 /// of, and its build for the phone `codename` names, as the build of
-/// version `running` sees it.
+/// version `running` that was packed for `packed` (its dated release tag,
+/// where it says) sees it.
 ///
 /// Two release shapes are read: upstream's `vX.Y.Z` tags, whose asset for
 /// a phone is a zip named skyward-`tag`-`codename`-...; and this fork's
 /// `uke-YYYYMMDD` tags, whose asset is the image itself, skyward-`tag`.img.
 /// A fork build is dated YYYY.MMDD for the comparison; `running` is still a
-/// round version such as 0.6.1.
-pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
+/// round version such as 0.6.1. A build packed for a release is not newer
+/// than that same release: the newest must come after it.
+pub fn newest_for(answer: &str, codename: &str, running: &str, packed: Option<&str>) -> Result<Newest> {
     let release: Release = serde_json::from_str(answer).context("read GitHub's answer")?;
     let tag = release.tag_name;
     let this = semver::Version::parse(running).with_context(|| format!("this build's version is {running}"))?;
-    let (version, newest, start, zipped) = match tag.strip_prefix('v') {
+    let (version, newer, start, zipped) = match tag.strip_prefix('v') {
         Some(version) => {
             let newest = semver::Version::parse(version).with_context(|| format!("the newest release is tagged {tag}"))?;
             // Each zip is named skyward-, the tag, the phone's codename, and
             // the stock build the image is made on.
-            (version.to_string(), newest, format!("skyward-{tag}-{codename}-"), true)
+            (version.to_string(), newest > this, format!("skyward-{tag}-{codename}-"), true)
         }
         None => {
             let day = tag.strip_prefix("uke-").with_context(|| format!("the newest release is tagged {tag}, which is neither vX.Y.Z nor uke-YYYYMMDD"))?;
@@ -130,7 +132,15 @@ pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
             let month: u64 = day[4..6].parse().context("read the release's month")?;
             let date: u64 = day[6..8].parse().context("read the release's day")?;
             let newest = semver::Version::new(year, month, date);
-            (tag.clone(), newest, format!("skyward-{tag}"), false)
+            // A build packed for one of the fork's releases says which; it
+            // sees a newer release only where the day comes after it.
+            // Without that note, the dated release is newer than any round
+            // version before it.
+            let newer = match packed.and_then(dated) {
+                Some(packed) => newest > packed,
+                None => newest > this,
+            };
+            (tag.clone(), newer, format!("skyward-{tag}"), false)
         }
     };
     let build = match release.assets.into_iter().find(|a| {
@@ -147,12 +157,28 @@ pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
             Some(Build { sha256: sha256.to_lowercase(), name: a.name, url: a.url, link: a.browser_download_url, size: a.size })
         }
     };
-    Ok(Newest { version, newer: newest > this, build })
+    Ok(Newest { version, newer, build })
+}
+
+/// The newest release, for a build that does not say which release it was
+/// packed for.
+pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
+    newest_for(answer, codename, running, None)
+}
+
+/// The day a fork release tag names, as a version YYYY.M.DD; none where the
+/// tag is not one.
+fn dated(tag: &str) -> Option<semver::Version> {
+    let day = tag.strip_prefix("uke-")?;
+    if day.len() != 8 || !day.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(semver::Version::new(day[0..4].parse().ok()?, day[4..6].parse().ok()?, day[6..8].parse().ok()?))
 }
 
 /// Ask GitHub for Skyward's newest release, and its zip for the phone
 /// `codename` names, as the build of version `running`.
-pub fn ask(agent: &ureq::Agent, codename: &str, running: &str) -> Result<Newest> {
+pub fn ask(agent: &ureq::Agent, codename: &str, running: &str, release: Option<&str>) -> Result<Newest> {
     let mut response = agent
         .get(LATEST)
         .header("Accept", "application/vnd.github+json")
@@ -165,7 +191,7 @@ pub fn ask(agent: &ureq::Agent, codename: &str, running: &str) -> Result<Newest>
     if !status.is_success() {
         bail!(refusal(status, &body));
     }
-    newest(&body, codename, running)
+    newest_for(&body, codename, running, release)
 }
 
 /// Where the file a build's `url` hands out is now, as GitHub's API sends
@@ -242,6 +268,19 @@ mod tests {
         assert_eq!(build.size, 104857600);
         assert_eq!(build.url, "https://api.github.com/repos/wangmxy-design/skyward/releases/assets/1");
         assert_eq!(build.link, "https://github.com/wangmxy-design/skyward/releases/download/uke-20261213/skyward-uke-20261213.img");
+    }
+
+    #[test]
+    fn a_build_packed_for_a_release_is_up_to_date_with_it() {
+        let same = newest_for(ANSWERED_UKE, "uke", "0.0.1", Some("uke-20261213")).unwrap();
+        assert!(!same.newer, "the release it was packed for is the newest");
+        assert_eq!(same.version, "uke-20261213");
+        assert!(same.build.is_some(), "its own build is still named");
+        let later = ANSWERED_UKE.replace("uke-20261213", "uke-20261219");
+        let next = newest_for(&later, "uke", "0.0.1", Some("uke-20261213")).unwrap();
+        assert!(next.newer, "a release on a later day is newer");
+        assert_eq!(next.version, "uke-20261219");
+        assert_eq!(next.build.unwrap().name, "skyward-uke-20261219.img");
     }
 
     #[test]
