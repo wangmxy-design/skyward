@@ -564,7 +564,6 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
     if let Some(r) = &i.android {
         facts.push(Fact { title: l.pick(texts::specs::ANDROID_VERSION), value: r.clone(), link: false });
     }
-    facts.push(Fact { title: "构建者", value: "脖子bz".into(), link: false });
     let summary = widgets::facts(c, t, f, m.dp(490.7), &facts, &tone);
     out.push(Hit { rect: summary.rows[link], action: Action::Open(Screen::Specs) });
 
@@ -632,7 +631,6 @@ pub fn specs(cx: &Ctx) -> Frame {
     if let Some(r) = &i.android {
         y = widgets::info_card(&mut c, t, f, y + gap, &[(l.pick(texts::specs::ANDROID_VERSION), fmt::android(l, r, i.security_patch.as_ref()))]);
     }
-    y = widgets::info_card(&mut c, t, f, y + gap, &[("构建者", "脖子bz".to_string())]);
     let mut versions = vec![(l.pick(texts::specs::RECOVERY_VERSION), format!("Skyward {VERSION}"))];
     if let Some(kernel) = &i.kernel {
         versions.push((l.pick(texts::specs::KERNEL_VERSION), kernel.clone()));
