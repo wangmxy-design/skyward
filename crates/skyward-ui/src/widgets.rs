@@ -2702,6 +2702,14 @@ pub fn author_line(t: &Theme, f: &Fonts, text: &str) -> Sprite {
     hero_line(t, f, text, t.m.dp(AUTHOR_BELOW_DP))
 }
 
+/// How far below the version, in dp, the fork maintainer's line stands.
+const BYLINE_BELOW_DP: f32 = 36.0;
+
+/// Who keeps this fork, a line under the author's in the same type.
+pub fn byline(t: &Theme, f: &Fonts, text: &str) -> Sprite {
+    hero_line(t, f, text, t.m.dp(BYLINE_BELOW_DP))
+}
+
 /// A line centred under the About wordmark in the version's type, `below`
 /// the version's place.
 fn hero_line(t: &Theme, f: &Fonts, text: &str, below: f32) -> Sprite {
