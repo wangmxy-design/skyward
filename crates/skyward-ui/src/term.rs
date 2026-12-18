@@ -101,6 +101,13 @@ impl Term {
         }
     }
 
+    /// What a character from a keyboard plugged in sends; Ctrl held turns
+    /// a letter into its control code, as the on-screen Ctrl does.
+    pub fn physical_char(&mut self, ch: char, ctrl: bool) -> Vec<u8> {
+        self.ctrl = ctrl;
+        self.typed(Cap::Char(ch), false)
+    }
+
     /// What a key of the terminal's own row sends. The arrows send what the
     /// program reading them has asked for: cursor keys, or the keys of an
     /// application.
