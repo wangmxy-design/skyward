@@ -208,6 +208,7 @@ pub struct HeroArt {
     pub wordmark: Sprite,
     pub version: Sprite,
     pub author: Sprite,
+    pub byline: Sprite,
     pub runs: Vec<Vec<Run>>,
 }
 
