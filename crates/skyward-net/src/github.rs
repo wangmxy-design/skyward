@@ -4,8 +4,9 @@
 use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
 
-/// Where GitHub answers which release of Skyward is the newest.
-pub const LATEST: &str = "https://api.github.com/repos/kirklin/skyward/releases/latest";
+/// Where GitHub answers which release of Skyward is the newest. This fork
+/// keeps its builds there, tagged `uke-YYYYMMDD` with the image attached.
+pub const LATEST: &str = "https://api.github.com/repos/wangmxy-design/skyward/releases/latest";
 
 /// The version of GitHub's API the answer is read as.
 const API_VERSION: &str = "2022-11-28";
@@ -13,7 +14,7 @@ const API_VERSION: &str = "2022-11-28";
 /// The newest release, as the build of Skyward that asked sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Newest {
-    /// Its version, such as 0.1.4.
+    /// Its version, such as 0.1.4, or the fork's tag such as uke-20261213.
     pub version: String,
     /// It is newer than the build that asked.
     pub newer: bool,
@@ -70,18 +71,42 @@ struct Message {
 }
 
 /// The newest release that `answer`, GitHub's answer at [`LATEST`], tells
-/// of, and its zip for the phone `codename` names, as the build of version
-/// `running` sees it.
+/// of, and its build for the phone `codename` names, as the build of
+/// version `running` sees it.
+///
+/// Two release shapes are read: upstream's `vX.Y.Z` tags, whose asset for
+/// a phone is a zip named skyward-`tag`-`codename`-...; and this fork's
+/// `uke-YYYYMMDD` tags, whose asset is the image itself, skyward-`tag`.img.
+/// A fork build is dated YYYY.MMDD for the comparison; `running` is still a
+/// round version such as 0.6.1.
 pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
     let release: Release = serde_json::from_str(answer).context("read GitHub's answer")?;
     let tag = release.tag_name;
-    let version = tag.strip_prefix('v').with_context(|| format!("the newest release is tagged {tag}, which is not v and a version"))?;
-    let newest = semver::Version::parse(version).with_context(|| format!("the newest release is tagged {tag}"))?;
     let this = semver::Version::parse(running).with_context(|| format!("this build's version is {running}"))?;
-    // Each zip is named skyward-, the tag, the phone's codename, and the
-    // stock build the image is made on.
-    let start = format!("skyward-{tag}-{codename}-");
-    let build = match release.assets.into_iter().find(|a| a.name.starts_with(&start) && a.name.ends_with(".zip")) {
+    let (version, newest, start, zipped) = match tag.strip_prefix('v') {
+        Some(version) => {
+            let newest = semver::Version::parse(version).with_context(|| format!("the newest release is tagged {tag}"))?;
+            // Each zip is named skyward-, the tag, the phone's codename, and
+            // the stock build the image is made on.
+            (version.to_string(), newest, format!("skyward-{tag}-{codename}-"), true)
+        }
+        None => {
+            let day = tag.strip_prefix("uke-").with_context(|| format!("the newest release is tagged {tag}, which is neither vX.Y.Z nor uke-YYYYMMDD"))?;
+            ensure!(day.len() == 8 && day.bytes().all(|b| b.is_ascii_digit()), "the newest release is tagged {tag}, whose day is not YYYYMMDD");
+            let year: u64 = day[0..4].parse().context("read the release's year")?;
+            let month: u64 = day[4..6].parse().context("read the release's month")?;
+            let date: u64 = day[6..8].parse().context("read the release's day")?;
+            let newest = semver::Version::new(year, month, date);
+            (tag.clone(), newest, format!("skyward-{tag}"), false)
+        }
+    };
+    let build = match release.assets.into_iter().find(|a| {
+        if zipped {
+            a.name.starts_with(&start) && a.name.ends_with(".zip")
+        } else {
+            a.name == format!("{start}.img")
+        }
+    }) {
         None => None,
         Some(a) => {
             let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).with_context(|| format!("GitHub gives no SHA-256 of {}", a.name))?;
@@ -89,7 +114,7 @@ pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
             Some(Build { sha256: sha256.to_lowercase(), name: a.name, url: a.url, link: a.browser_download_url, size: a.size })
         }
     };
-    Ok(Newest { version: version.to_string(), newer: newest > this, build })
+    Ok(Newest { version, newer: newest > this, build })
 }
 
 /// Ask GitHub for Skyward's newest release, and its zip for the phone
@@ -167,6 +192,23 @@ mod tests {
             })
         );
         assert_eq!(newest(ANSWERED_013, "nezha", "0.1.2").unwrap().build.unwrap().size, 43145196);
+    }
+
+    /// What this fork's own release answered on 2026-12-13: its tag is
+    /// dated, and the recovery image is attached as it is.
+    const ANSWERED_UKE: &str = r#"{"tag_name":"uke-20261213","assets":[{"url":"https://api.github.com/repos/wangmxy-design/skyward/releases/assets/1","id":1,"name":"skyward-uke-20261213.img","size":104857600,"digest":"sha256:907d76aefd89a3ece4391c8621c4eb2e7fcdfc775a1ed5947cd20b613ec20a4b","browser_download_url":"https://github.com/wangmxy-design/skyward/releases/download/uke-20261213/skyward-uke-20261213.img"},{"url":"https://api.github.com/repos/wangmxy-design/skyward/releases/assets/2","id":2,"name":"skyward-uke-20261213.img.sha256","size":91,"digest":"sha256:a18fc9a67d22fe7b4fac0e69196469c6d2ce9ea95d499b859db3509514440e93","browser_download_url":"https://github.com/wangmxy-design/skyward/releases/download/uke-20261213/skyward-uke-20261213.img.sha256"}]}"#;
+
+    #[test]
+    fn the_forks_release_gives_the_image_itself() {
+        let n = newest(ANSWERED_UKE, "uke", "0.0.1").unwrap();
+        assert_eq!(n.version, "uke-20261213");
+        assert!(n.newer, "the dated release is newer than a build before it");
+        let build = n.build.unwrap();
+        assert_eq!(build.name, "skyward-uke-20261213.img");
+        assert_eq!(build.sha256, "907d76aefd89a3ece4391c8621c4eb2e7fcdfc775a1ed5947cd20b613ec20a4b");
+        assert_eq!(build.size, 104857600);
+        assert_eq!(build.url, "https://api.github.com/repos/wangmxy-design/skyward/releases/assets/1");
+        assert_eq!(build.link, "https://github.com/wangmxy-design/skyward/releases/download/uke-20261213/skyward-uke-20261213.img");
     }
 
     #[test]

@@ -12,10 +12,16 @@ use std::path::{Path, PathBuf};
 
 const PARTITION: &str = "recovery";
 
-/// The image the zip at `path` holds, its only entry, read whole.
+/// The image the build at `path` holds: a release zip's only entry read
+/// whole, or the image itself where a release attached it as it is.
 pub fn unzip(path: &Path) -> Result<Vec<u8>> {
-    let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-    let mut zip = zip::ZipArchive::new(file).with_context(|| format!("read {} as a zip", path.display()))?;
+    let data = std::fs::read(path).with_context(|| format!("open {}", path.display()))?;
+    // This fork's own releases attach the recovery image itself, not a zip
+    // that holds it, so a file that is not a zip is the image already.
+    if !data.starts_with(b"PK\x03\x04") {
+        return Ok(data);
+    }
+    let mut zip = zip::ZipArchive::new(Cursor::new(data)).with_context(|| format!("read {} as a zip", path.display()))?;
     ensure!(zip.len() == 1, "{} holds {} entries, and a release's zip holds its image alone", path.display(), zip.len());
     let mut entry = zip.by_index(0).context("open the image in the zip")?;
     ensure!(entry.name().ends_with(".img"), "the zip holds {}, which is not an image", entry.name());
@@ -91,7 +97,7 @@ mod tests {
         assert!(unzip(other.path()).is_err());
         let unzipped = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(unzipped.path(), &image).unwrap();
-        assert!(unzip(unzipped.path()).is_err(), "an image that is not zipped");
+        assert_eq!(unzip(unzipped.path()).unwrap(), image, "an image of its own is read whole");
     }
 
     #[test]
