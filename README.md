@@ -18,6 +18,8 @@ uke 的 3200×2136 屏正好命中。这个 fork 补的是这台机器特有的�
 | WLAN | ✅ | QCA6750 / icnss2，可扫描并连接；MAC 用 persist 里的出厂值，与安卓一致 |
 | 双系统 | ✅ | 槽位 B 的 Windows（Mu UEFI + esp/win）会在双系统页列出，可切槽位 |
 | 挂 Windows 分区 | ✅ | 挂载页多出 `esp`、`win` 两行，打开开关即可读写挂载（NTFS 走镜像内 ntfs-3g；卷不干净时自动退只读并标注） |
+| 高级：AVB / 模块 | ✅ | 高级页新增「去除 AVB 校验」（按分区改 vbmeta flags，重启生效）和「模块管理」（读/启停 `/data/adb/modules` 的 Magisk/KernelSU 模块） |
+| 充电限流 | ✅ | `[battery]` 写 `input_current`/`charge_current`（2A）；输入限流受充电口能力（SDP 500mA）钳制 |
 | 分区 / 备份 / 安装 ROM | ✅ | 上游功能 |
 | ADB / fastbootd / MTP | ✅ | 上游功能 |
 

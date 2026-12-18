@@ -124,3 +124,17 @@ skyward-pack recovery \
 
 Only `recovery_a` (and `recovery_b`, optionally) is written, so Android and a Windows install are
 untouched.
+
+## Advanced pages and charger limits
+
+- **AVB page** (`crates/skyward/src/avb.rs`): flips the AVB flags in the vbmeta headers of
+  both slots (verity and verification off), per partition, taking effect after a reboot.
+- **Modules page** (`crates/skyward/src/modules.rs`): lists the Magisk/KernelSU modules in
+  `/data/adb/modules` (id, name, version, enabled, removal pending) and lets each be
+  disabled/enabled or marked for removal.
+- **Charger limits** (`[battery] input_current` / `charge_current`): written by the
+  recovery at start; uke sets both to 2 A. The USB input limit reads back the port's own
+  capability (500 mA on a PC's SDP port), so it only rises on a charger that offers more.
+- **system_dlkm** is read by the kernel's own name first, but only where that folder
+  keeps its modules flat; uke's stock tree is nested (`kernel/...`), so the flat
+  `/system_dlkm/flatten/lib/modules` folder is used there.
