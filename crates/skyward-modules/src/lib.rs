@@ -10,13 +10,36 @@ pub mod modprobe;
 /// partitions where they are mounted, and the kernel's own modules in
 /// system_dlkm, which it also keeps in one folder.
 pub fn source_dir(source: &str) -> Result<PathBuf> {
+    if source == "system_dlkm" {
+        let keep = Path::new("/system_dlkm/lib/modules");
+        if let Ok(release) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
+            let at = keep.join(release.trim());
+            // A folder of this kernel's own whose modules sit flat is the one
+            // to read. A stock GKI tree keeps them nested under kernel/...,
+            // which the loader does not walk; the phone's flat folder is read
+            // for those.
+            if at.is_dir() && !nested(&at) {
+                return Ok(at);
+            }
+        }
+        // No record of this kernel's name, or no folder of it: the flat
+        // folder, which is what a recovery that kept it in one folder uses.
+        return Ok(PathBuf::from("/system_dlkm/flatten/lib/modules"));
+    }
     Ok(PathBuf::from(match source {
         "vendor_boot" => "/lib/modules",
         "vendor_dlkm" => "/vendor_dlkm/lib/modules",
         "vendor" => "/vendor/lib/modules",
-        "system_dlkm" => "/system_dlkm/flatten/lib/modules",
         _ => bail!("unknown module source {source:?}"),
     }))
+}
+
+/// Whether a modules folder keeps its modules under subfolders, as a GKI
+/// tree does, rather than flat in the folder itself.
+fn nested(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("modules.dep"))
+        .map(|text| text.lines().any(|line| line.split(':').next().is_some_and(|path| path.contains('/'))))
+        .unwrap_or(false)
 }
 
 /// Load `names` (module names without `.ko`) with their dependencies. Each
