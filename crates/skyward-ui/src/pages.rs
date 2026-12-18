@@ -23,6 +23,7 @@ use crate::widgets::{self, Caption, Detail, DockButton, Fact, Outline, Row, Spec
 use skyward_info::{DeviceInfo, VERSION};
 use skyward_install::{Outcome, Place as FlashPlace, Reflash, Refusal, Stage};
 use skyward_net::download::Progress;
+use skyward_net::github::{Route, MIRRORS};
 use skyward_net::saved::Saved;
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Bands, Network, Power, Stage as Joining};
@@ -2991,12 +2992,23 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
                 Some(SkywardEnd::Updated(_)) => unreachable!("an update that went in shows how it did"),
                 None => {}
             }
-            let mut row = Row::new(l.pick(texts::skyward_update::DOWNLOAD_AND_UPDATE));
-            if !s.online() {
-                row = row.subtitle(l.pick(texts::update::WLAN_FIRST));
-            }
-            let update = widgets::list(c, t, f, y + gap, &[row]);
-            out.extend(hits(&update.rows, &[Action::UpdateSkyward]));
+            // Three routes to the same build, top to bottom: GitHub itself
+            // and the two mirrors that carry its release link.
+            let names = [l.pick(texts::skyward_update::OFFICIAL), MIRRORS[0].trim_end_matches('/'), MIRRORS[1].trim_end_matches('/')];
+            let labels: Vec<String> = names.iter().map(|name| texts::skyward_update::download_from(l, name)).collect();
+            let rows: Vec<Row> = labels
+                .iter()
+                .map(|label| {
+                    let mut row = Row::new(label);
+                    if !s.online() {
+                        row = row.subtitle(l.pick(texts::update::WLAN_FIRST));
+                    }
+                    row
+                })
+                .collect();
+            let update = widgets::list(c, t, f, y + gap, &rows);
+            let picks: Vec<Action> = Route::CHOICES.iter().map(|route| Action::UpdateSkyward(*route)).collect();
+            out.extend(hits(&update.rows, &picks));
             update.bottom
         }
     }

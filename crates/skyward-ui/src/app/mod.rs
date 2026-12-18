@@ -27,7 +27,7 @@ use crate::widgets::{self, Bar, Bolt, Cap, Layer, WlanMark};
 use skyward_info::DeviceInfo;
 use skyward_install::{Candidate as FlashCandidate, Event, ImageKind, Outcome, Place as FlashPlace, Reflash, Refusal, Stage, Target as FlashTarget};
 use skyward_net::download::{Failure, Progress};
-use skyward_net::github::{Build, Newest};
+use skyward_net::github::{Build, Newest, Route};
 use skyward_net::release::{Release, Unanswered};
 use skyward_net::saved::{Saved, SavedNetworks, SSID_MAX};
 use skyward_net::supplicant::Security;
@@ -477,9 +477,9 @@ pub enum Action {
     InstallDownloaded,
     /// Ask GitHub for Skyward's newest release.
     CheckSkyward,
-    /// Download the newest release's build for the phone and write it into
-    /// the recovery partitions.
-    UpdateSkyward,
+    /// Download the newest release's build for the phone through `route`
+    /// and write it into the recovery partitions.
+    UpdateSkyward(Route),
     /// Stop downloading the build.
     StopSkywardUpdate,
     /// A control whose work is not wired up yet; touching it says so.
@@ -730,10 +730,10 @@ pub enum Effect {
     /// Ask GitHub for Skyward's newest release, telling what it answered
     /// with [`App::skyward_checked`].
     CheckSkyward,
-    /// Download `build` and write it into the recovery partitions, telling
-    /// how it goes with [`App::skyward_progress`] and
+    /// Download `build` through `route` and write it into the recovery
+    /// partitions, telling how it goes with [`App::skyward_progress`] and
     /// [`App::skyward_ended`].
-    UpdateSkyward(Build),
+    UpdateSkyward(Build, Route),
     StopSkywardUpdate,
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].

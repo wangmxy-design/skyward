@@ -51,7 +51,7 @@ pub enum Task {
     /// `codename` names, and write the image into the recovery partitions
     /// of the slot that starts next and of any other slot that holds
     /// Skyward.
-    UpdateSkyward { build: Build, probe: String, codename: String, path: PathBuf },
+    UpdateSkyward { build: Build, probe: String, codename: String, path: PathBuf, route: github::Route },
 }
 
 pub enum Event {
@@ -159,7 +159,7 @@ impl Worker {
                 // of the file itself, which it gives again once one has
                 // run out and is turned down; the release's link on
                 // github.com is tried after it.
-                Task::UpdateSkyward { build, probe, codename, path } => {
+                Task::UpdateSkyward { build, probe, codename, path, route } => {
                     // A build that would not be written is not downloaded.
                     if let Some(end) = short_of_charge() {
                         tell(Event::Ended(end));
@@ -179,7 +179,7 @@ impl Worker {
                         }
                         located_again = true;
                         match github::locate(a, &build.url, skyward_info::VERSION) {
-                            Ok(fresh) => Again::From(build.sources(Some(fresh))),
+                            Ok(fresh) => Again::From(build.sources(Some(fresh), route)),
                             Err(e) => {
                                 let _ = skyward_sys::kmsg(&format!("asking GitHub again where {} is: {e:#}", build.name));
                                 Again::Retry
@@ -188,7 +188,7 @@ impl Worker {
                     };
                     let sum = Sum::Sha256(build.sha256.clone());
                     let package = Package { name: &build.name, sum: &sum, length: Some(build.size), path: &path };
-                    let end = match fetch(&servers, &probe, build.sources(located), &package, &stopping, &using, &tell, &mut refused) {
+                    let end = match fetch(&servers, &probe, build.sources(located, route), &package, &stopping, &using, &tell, &mut refused) {
                         // Stopping asked for as the last of it came is
                         // stopping still: nothing is written.
                         End::Downloaded if stopping.load(Ordering::Relaxed) => End::Stopped,
