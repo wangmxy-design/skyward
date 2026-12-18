@@ -3002,6 +3002,7 @@ impl Pages<'_> {
                 }
                 Incoming::Input(Event::Key(k, true)) => self.app.key(k, now),
                 Incoming::Input(Event::Key(k, false)) => self.app.key_up(k, now),
+                Incoming::Input(Event::Keyboard(key, ctrl)) => self.app.keyboard(key, ctrl, now),
             };
             self.carry_out(effects, now)?;
         }

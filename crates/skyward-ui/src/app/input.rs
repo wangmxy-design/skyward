@@ -874,3 +874,105 @@ mod tests {
         assert_eq!(app.cue.as_ref().map(|c| c.1), Some(at), "it sinks back where it was");
     }
 }
+
+impl App {
+    /// A key from a keyboard plugged in or docked, on the page shown: a
+    /// character goes into the field, the terminal's shell or the editor's
+    /// text, and the named keys do what that page makes of them. A page
+    /// with nothing to type into leaves it to nothing.
+    pub fn keyboard(&mut self, key: KbdKey, ctrl: bool, now: u64) -> Vec<Effect> {
+        if !self.display_on {
+            return Vec::new();
+        }
+        self.stir(now);
+        if self.charge_shown() {
+            self.dismiss_charging(now);
+            return Vec::new();
+        }
+        match self.screen() {
+            Screen::Terminal => self.terminal_keyboard(key, ctrl),
+            Screen::Editor => self.editor_keyboard(key, now),
+            _ => self.field_keyboard(key, now),
+        }
+    }
+
+    fn terminal_keyboard(&mut self, key: KbdKey, ctrl: bool) -> Vec<Effect> {
+        let Some(term) = self.term.as_mut() else { return Vec::new() };
+        if !term.running {
+            return if key == KbdKey::Enter { vec![Effect::StartShell(self.shell_folder.clone())] } else { Vec::new() };
+        }
+        let bytes = match key {
+            KbdKey::Char(ch) => term.physical_char(ch, ctrl),
+            KbdKey::Backspace => vec![0x7f],
+            KbdKey::Enter => vec![b'\r'],
+            KbdKey::Tab => term.key(TermKey::Tab),
+            KbdKey::Escape => term.key(TermKey::Esc),
+            KbdKey::Left => term.key(TermKey::Left),
+            KbdKey::Right => term.key(TermKey::Right),
+            KbdKey::Up => term.key(TermKey::Up),
+            KbdKey::Down => term.key(TermKey::Down),
+            KbdKey::Delete => b"\x1b[3~".to_vec(),
+            KbdKey::Home => b"\x1b[H".to_vec(),
+            KbdKey::End => b"\x1b[F".to_vec(),
+            KbdKey::PageUp => b"\x1b[5~".to_vec(),
+            KbdKey::PageDown => b"\x1b[6~".to_vec(),
+        };
+        if bytes.is_empty() {
+            Vec::new()
+        } else {
+            self.refresh();
+            vec![Effect::TermInput(bytes)]
+        }
+    }
+
+    fn editor_keyboard(&mut self, key: KbdKey, now: u64) -> Vec<Effect> {
+        match key {
+            KbdKey::Char(ch) => {
+                self.edit_kbd_char(ch);
+                Vec::new()
+            }
+            KbdKey::Backspace => {
+                self.edit_typed(Cap::Backspace);
+                Vec::new()
+            }
+            KbdKey::Enter => {
+                self.edit_typed(Cap::Enter);
+                Vec::new()
+            }
+            KbdKey::Tab => self.act(Action::Edit(EditPart::Key(EditKey::Tab)), now),
+            KbdKey::Delete => self.act(Action::Edit(EditPart::Key(EditKey::Delete)), now),
+            KbdKey::Left => self.act(Action::Edit(EditPart::Key(EditKey::Left)), now),
+            KbdKey::Right => self.act(Action::Edit(EditPart::Key(EditKey::Right)), now),
+            KbdKey::Up => self.act(Action::Edit(EditPart::Key(EditKey::Up)), now),
+            KbdKey::Down => self.act(Action::Edit(EditPart::Key(EditKey::Down)), now),
+            KbdKey::Home => self.act(Action::Edit(EditPart::Key(EditKey::Home)), now),
+            KbdKey::End => self.act(Action::Edit(EditPart::Key(EditKey::End)), now),
+            KbdKey::PageUp => self.act(Action::Edit(EditPart::Key(EditKey::PageUp)), now),
+            KbdKey::PageDown => self.act(Action::Edit(EditPart::Key(EditKey::PageDown)), now),
+            KbdKey::Escape => Vec::new(),
+        }
+    }
+
+    fn field_keyboard(&mut self, key: KbdKey, now: u64) -> Vec<Effect> {
+        // Only pages with a field take characters: the lock's code, a
+        // field of the page, or the search bar.
+        let takes = if self.screen() == Screen::Decrypt { self.lock_takes() } else { self.typing().is_some() };
+        if !takes {
+            return Vec::new();
+        }
+        match key {
+            KbdKey::Char(ch) => {
+                self.typed(Some(ch));
+                self.refresh();
+                Vec::new()
+            }
+            KbdKey::Backspace => {
+                self.typed(None);
+                self.refresh();
+                Vec::new()
+            }
+            KbdKey::Enter => self.type_key(Cap::Enter, now),
+            _ => Vec::new(),
+        }
+    }
+}

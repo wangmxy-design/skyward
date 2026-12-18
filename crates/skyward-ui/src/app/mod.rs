@@ -513,6 +513,26 @@ pub enum Key {
     Back,
 }
 
+/// A key from a keyboard plugged in or docked with the tablet: what it
+/// types, or the key itself where it is not a character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KbdKey {
+    Char(char),
+    Backspace,
+    Enter,
+    Tab,
+    Escape,
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+}
+
 /// Where a screenshot went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shot {

@@ -719,7 +719,7 @@ impl App {
     /// A character typed on this page's keyboard, or with none the key
     /// that takes one away: into the field where its cursor stands, or
     /// onto the end of the lock's code.
-    fn typed(&mut self, ch: Option<char>) {
+    pub(super) fn typed(&mut self, ch: Option<char>) {
         if self.screen() == Screen::Decrypt {
             match ch {
                 Some(ch) => self.state.code.push(ch),
@@ -741,7 +741,7 @@ impl App {
 
     /// A key of the on-screen keyboard. A capital lasts one letter; return
     /// opens the first result of a search, and runs a terminal's command.
-    fn type_key(&mut self, cap: Cap, now: u64) -> Vec<Effect> {
+    pub(super) fn type_key(&mut self, cap: Cap, now: u64) -> Vec<Effect> {
         let (l, layer) = (self.state.lang, self.state.layer);
         if self.screen() == Screen::Decrypt {
             self.entering();

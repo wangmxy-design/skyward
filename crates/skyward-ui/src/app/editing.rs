@@ -128,6 +128,19 @@ impl App {
         self.redraw_editor(before);
     }
 
+    /// A character typed on a keyboard plugged in: into the bar open over
+    /// the on-screen keyboard, or into the text at the cursor.
+    pub(super) fn edit_kbd_char(&mut self, ch: char) {
+        let before = self.keyboard_look();
+        let ed = self.state.editor.as_mut().expect("the editor page shows a file");
+        if ed.bar.is_some() {
+            ed.bar_typed(Some(ch));
+        } else {
+            ed.insert(ch);
+        }
+        self.redraw_editor(before);
+    }
+
     /// A part of the editor page was tapped: one of its keys, a choice
     /// offered beside the selection or in the list under the round button,
     /// or a control of the bar open over the keyboard.

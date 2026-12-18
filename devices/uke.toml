@@ -35,7 +35,7 @@ max_refresh = 120
 # The first stage loads the panel's driver but not these.
 [modules]
 sources = ["vendor_boot", "vendor", "system_dlkm"]
-load = ["xiaomi_touch", "nt36532_touch"]
+load = ["xiaomi_touch", "nt36532_touch", "nanosic_driver"]
 
 # The controller hands raw THP frames to the phone's own touch service,
 # which turns them into touches on a device of its own, in the panel's
