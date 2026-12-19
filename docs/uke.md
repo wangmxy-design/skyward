@@ -42,7 +42,9 @@ reported on the kernel's direct-touch device once it runs.
 - `rotation = 270`: the controller reports portrait axes (X 0-21359, Y 0-31999) while the display
   scans landscape. 90 turns the picture out mirrored; 270 is right.
 - `device = "Xiaomi Touch"` is kept as a fallback for a recovery where only the service's injected
-  device reports touches.
+  device reports touches. A name match only takes a device that is not `POINTER`: the docked
+  keyboard's touchpad is also called `Xiaomi Touch` (a `hid-multitouch` pointer), and taking it
+  first left the real direct-touch panel (`NVTCapacitiveTouchScreen`) unopened.
 
 ## WLAN
 
@@ -92,6 +94,41 @@ Note that a recovery is not reachable while slot B starts: the bootloader there 
 payload and never looks at the recovery partition, so coming back from Windows means the Windows
 side's own switch, or `fastboot set_active a`.
 
+## The docked keyboard
+
+The magnetic keyboard is a Nanosic MCU on I2C `5-004c` (`compatible = "nanosic,803"`). Its
+driver `nanosic_driver` (in `/vendor/lib/modules`, with `modules.dep` pulling in
+`xiaomi_keyboard_driver` and `panel_event_notifier`) is added to `[modules] load`; it reads
+the MCU's firmware version and reports HID devices: `Xiaomi Keyboard`, `Xiaomi Mouse`,
+`Xiaomi Touch` (the touchpad), `Xiaomi Consumer` and `xiaomi keyboard WakeUp`.
+
+- `input.rs` takes any input device that reports `KEY_A`, `KEY_Z` and `KEY_ENTER` as a
+  keyboard (not the touch panel, not a buttons device), tracks Shift/Ctrl/Caps Lock from the
+  modifier keys, and translates the US layout to `KbdKey`: letters, digits and their shifted
+  symbols, space, Enter, Backspace, Tab, Esc, Delete, arrows, Home/End, Page Up/Down.
+- `App::keyboard` routes a key by the page shown: the terminal gets characters (Ctrl makes
+  control codes) plus arrow/Home/End/Delete escape sequences; the editor gets characters,
+  Backspace/Enter, Tab and the editing keys; any page with a field (`typing()`), the search
+  bar and the decrypt code get characters, Backspace and Enter.
+- The touchpad's cursor is not wired: only the keyboard's keys work. Chinese text still comes
+  from the on-screen pinyin keyboard.
+
+## Updates from this fork
+
+`skyward-net/src/github.rs` asks `api.github.com/repos/wangmxy-design/skyward/releases/latest`
+and reads two release shapes: upstream's `vX.Y.Z` tags with `skyward-<tag>-<codename>-*.zip`
+(single `.img` inside), and this fork's `uke-YYYYMMDD` tags with `skyward-<tag>.img` attached
+directly (`upgrade::unzip` takes a non-zip file as the image whole). A fork tag's date maps to
+semver `YYYY.MMDD`; `DeviceConfig.release_tag` (set in `devices/uke.toml`) names the release the
+running image was packed for, and a newest tag on the same day is not newer. Without that note
+the dated release is compared against `VERSION`.
+
+The update page offers three routes, top to bottom: `官方` (GitHub's short-lived API address
+then the github.com link), `gh-proxy.org` and `gh-proxy.com` (mirror prefix plus the release's
+github.com link, with the plain link as fallback). The package is always checked by the
+release's SHA-256, verified to be Skyward for `uke`, and written to the recovery partitions of
+the slots that hold Skyward.
+
 ## The Windows partitions on the mount page
 
 `esp` (vfat) and `win` (NTFS) are the other slot's partitions the mount page lists as well, put
@@ -121,6 +158,12 @@ skyward-pack recovery \
   --add libxml2.so:system/lib64/libxml2.so \
   --out skyward-uke.img
 ```
+
+The release image also adds the touch service and its three libraries (`skyward/touch/`), the
+touch firmware (`system/etc/firmware/`), and `ntfs-3g` (`mount.ntfs`, `libntfs-3g.so`,
+`libfuse-lite.so`) with `--add`. Set `release_tag` in `devices/uke.toml` to the tag of the
+release being packed (`uke-YYYYMMDD`) before packing: the update check tells "up to date" by
+comparing the newest release's tag with it.
 
 Only `recovery_a` (and `recovery_b`, optionally) is written, so Android and a Windows install are
 untouched.
