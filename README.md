@@ -83,8 +83,7 @@ skyward-pack recovery \
 触摸服务与固件、`ntfs-3g` 三个文件（见 `docs/uke.md` 与 Release 说明）。
 
 发新 Release 时先把 `devices/uke.toml` 顶部的 `release_tag` 改成本次的 tag（如 `uke-20261219`）
-再打包，镜像内的更新检查靠它判断「已是最新」。关于页的署名（`By coolApk@没下雨没意思`）在
-`crates/skyward-ui/src/pages.rs`。
+再打包，镜像内的更新检查靠它判断「已是最新」。
 
 ## 与上游的关系
 
