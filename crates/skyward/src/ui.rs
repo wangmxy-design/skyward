@@ -1,3 +1,4 @@
+use crate::avb;
 use crate::backup;
 use crate::decrypt::{self, Decryptor};
 use crate::filework;
@@ -5,6 +6,7 @@ use crate::haptics::Haptics;
 use crate::relabel;
 use crate::input::{monotonic_ms, Event, Inputs};
 use crate::merge;
+use crate::modules;
 use crate::partwork;
 use crate::pty;
 use crate::readings::{Reading, Readings};
@@ -314,9 +316,24 @@ fn read_details(cfg: &DeviceConfig, info: &mut skyward_info::DeviceInfo, told: &
     Ok(())
 }
 
+/// Set the charger's current limits, when the phone's configuration names
+/// them: the recovery runs none of Android's PD policy, so a fast charger
+/// stays at the chip's default low current.
+fn set_charge_limits(cfg: &DeviceConfig) {
+    let Some(battery) = &cfg.battery else { return };
+    for (path, value) in [
+        ("/sys/class/power_supply/usb/input_current_limit", battery.input_current),
+        ("/sys/class/power_supply/battery/constant_charge_current", battery.charge_current),
+    ] {
+        let Some(value) = value else { continue };
+        if let Err(e) = fs::write(path, value.to_string()) {
+            let _ = skyward_sys::kmsg(&format!("the charger limit at {path} did not take {value}: {e}"));
+        }
+    }
+}
+
 /// How far a computer has the USB port, as the port's controller tells.
-fn usb_link() -> Result<UsbLink> {
-    let controller = skyward_sys::prop("sys.usb.controller").context("init names no USB controller")?;
+fn usb_link() -> Result<UsbLink> {    let controller = skyward_sys::prop("sys.usb.controller").context("init names no USB controller")?;
     let path = Path::new("/sys/class/udc").join(controller).join("state");
     let state = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     Ok(match state.trim() {
@@ -324,6 +341,19 @@ fn usb_link() -> Result<UsbLink> {
         "not attached" => UsbLink::Unplugged,
         _ => UsbLink::Connecting,
     })
+}
+
+/// Put the port back to what it rests at when it holds nothing, which it
+/// should only while neither adb nor file transfer is on: a switch cut off
+/// part way leaves the computer's adb gone until something asks for it
+/// again, and nothing else would.
+fn keep_port() -> Result<()> {
+    let rest = skyward_sys::usb::resting();
+    if rest != "none" && skyward_sys::prop("sys.usb.state").as_deref() == Some("none") {
+        skyward_sys::kmsg(&format!("the USB port held nothing, and is put back to {rest}"))?;
+        skyward_sys::usb::switch(rest, USB_TIMEOUT)?;
+    }
+    Ok(())
 }
 
 /// What a request from misc shows on the pages that answer it.
@@ -1510,6 +1540,9 @@ struct Pages<'a> {
     plugged: Option<Plugged>,
     seen: Option<String>,
     drive_at: Instant,
+    /// When the USB port was last checked for having been left holding
+    /// nothing.
+    usb_at: Instant,
 }
 
 impl<'a> Pages<'a> {
@@ -1554,7 +1587,18 @@ impl<'a> Pages<'a> {
             surface.settle()?;
         }
         eprintln!("display {}", surface.describe());
-        let inputs = Inputs::open(w, h, cfg.touch.writes.clone(), cfg.touch.device.clone(), cfg.touch.rotation)?;
+        // A touch controller the earlier run left reading raw frames is put
+        // back to its plain reporting for a moment first: told to read raw
+        // frames again on top of that, it answers nothing.
+        let mut touch_writes = cfg.touch.writes.clone();
+        if skyward_sys::runs_again() {
+            for write in &cfg.touch.writes {
+                touch_writes.insert(0, skyward_config::Write { path: write.path.clone(), value: "0".into() });
+            }
+        }
+        let inputs = Inputs::open(w, h, touch_writes, cfg.touch.device.clone(), cfg.touch.rotation)?;
+        // The charger's own limits, if the phone's configuration names them.
+        set_charge_limits(cfg);
         let started = Instant::now();
         let control = Control::open()?;
         let haptics = match cfg.haptics.as_ref().map(Haptics::open).transpose() {
@@ -1774,6 +1818,7 @@ impl<'a> Pages<'a> {
             plugged: None,
             seen: None,
             drive_at: Instant::now(),
+            usb_at: Instant::now(),
         })
     }
 
@@ -1962,11 +2007,22 @@ impl<'a> Pages<'a> {
         if uevents.heard()? {
             self.readings.ask();
             self.asked = Some(Instant::now());
+            // A charger went in or out: its limits are set again, since the
+            // charger chip starts from its own defaults each time.
+            set_charge_limits(self.cfg);
         }
         let mut drive_told = None;
         if self.drive_at.elapsed().as_secs() >= 1 {
             drive_told = look_for_drive(&mut self.plugged, &mut self.seen)?;
             self.drive_at = Instant::now();
+        }
+        // A port left holding nothing while adb or file transfer is wanted
+        // is put back once a second: a switch cut off part way, by a program
+        // that went away or a debug command that asked for "none", must not
+        // take the computer's adb away for good.
+        if self.usb_at.elapsed().as_secs() >= 1 {
+            self.usb_at = Instant::now();
+            keep_port()?;
         }
         self.installer_told(now)?;
         self.eraser_told(now)?;
@@ -2576,13 +2632,21 @@ impl Pages<'_> {
                 }
                 systems::Event::Switched(to) => {
                     skyward_sys::kmsg(&format!("the {to:?} system starts next"))?;
-                    // A switch the system asked for is done with.
+                    // A switch the system asked for is done with: the phone
+                    // restarts into what was asked for.
                     if self.switch_asked {
                         self.done_with_request()?;
+                        self.switch_asked = false;
+                        self.switched = true;
+                        power(Target::System)?;
+                    } else {
+                        // The switch is written. The restart into it is the
+                        // user's to make, on the page that offers it, the
+                        // system chosen already: a switch of the slot alone
+                        // (the foreign system in the other slot) leaves the
+                        // phone in the recovery until they restart.
+                        self.app.restart_page();
                     }
-                    self.switch_asked = false;
-                    self.switched = true;
-                    power(Target::System)?;
                 }
                 systems::Event::Failed(why) => {
                     skyward_sys::kmsg(&format!("work on the systems failed: {why}"))?;
@@ -3029,6 +3093,9 @@ impl Pages<'_> {
                 // again once the slot has changed.
                 if switched {
                     self.systems()?.send(systems::Task::Read);
+                    // The slot picked starts next: restart into it now
+                    // rather than leave the phone sitting in the recovery.
+                    power(Target::System)?;
                 }
             }
             Effect::ReadSystems => self.systems()?.send(systems::Task::Read),
@@ -3072,6 +3139,22 @@ impl Pages<'_> {
             }
             Effect::StopJob => self.worker.as_ref().context("there is no work on files to stop")?.stop(),
             Effect::Relabel => self.relabel(now)?,
+            // The flags go over the vbmeta partitions; how it went is the
+            // AVB page's to say.
+            Effect::Avb => {
+                let (lines, ok) = avb::disable(self.app.state.lang);
+                self.app.avb_ended(lines, ok, now);
+            }
+            Effect::ReadModules => {
+                let found = modules::list().map_err(|e| format!("{e:#}"));
+                self.app.set_modules(found, now);
+            }
+            Effect::ModuleToggle { path, disable } => {
+                modules::set_disabled(&path, disable).with_context(|| format!("change the module at {path}"))?;
+            }
+            Effect::ModuleUninstall { path } => {
+                modules::mark_removed(&path).with_context(|| format!("mark the module at {path} for removal"))?;
+            }
             Effect::StopRelabel => self.relabeler.as_ref().context("there is no relabeling to stop")?.stop(),
             // Partitions that cannot be read are the page's to say.
             Effect::ReadFilesystems => self.app.set_filesystems(read_filesystems().map_err(|e| format!("{e:#}"))),
