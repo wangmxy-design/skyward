@@ -16,6 +16,8 @@ uke 的 3200×2136 屏正好命中。这个 fork 补的是这台机器特有的�
 | 触摸 | ✅ | Novatek NT36532，走小米自己的 touchfeature 服务解 THP 原始帧，270° 轴向映射；该服务与依赖库已打进镜像（`/skyward/touch`），不依赖 `/odm` 挂载 |
 | 息屏 / 唤醒 | ✅ | 电源键正常；显示链路不关，只关背光 |
 | WLAN | ✅ | QCA6750 / icnss2，可扫描并连接；MAC 用 persist 里的出厂值，与安卓一致 |
+| 磁吸键盘 | ✅ | 加载 `nanosic_driver`（带出 `xiaomi_keyboard_driver`、`panel_event_notifier`），键盘可打字：终端、编辑器、输入框；US 键位，支持 Shift/Ctrl/Caps、退格/回车/Tab/Esc、方向键等；触控板光标暂未接，中文用屏上拼音键盘 |
+| Skyward 更新 | ✅ | 更新检查指向本 fork 的 Release（`uke-YYYYMMDD`），支持直接下载 `.img`；可选 官方 / gh-proxy.org / gh-proxy.com 三条线路；镜像内 `release_tag` 与最新 Release 相同则显示「已是最新」 |
 | 双系统 | ✅ | 槽位 B 的 Windows（Mu UEFI + esp/win）会在双系统页列出，可切槽位 |
 | 挂 Windows 分区 | ✅ | 挂载页多出 `esp`、`win` 两行，打开开关即可读写挂载（NTFS 走镜像内 ntfs-3g；卷不干净时自动退只读并标注） |
 | 高级：AVB / 模块 | ✅ | 高级页新增「去除 AVB 校验」（按分区改 vbmeta flags，重启生效）和「模块管理」（读/启停 `/data/adb/modules` 的 Magisk/KernelSU 模块） |
@@ -29,7 +31,7 @@ uke 的 3200×2136 屏正好命中。这个 fork 补的是这台机器特有的�
 同型号设备一般无需改动。
 
 ```
-fastboot flash recovery_a skyward-uke-20261213.img
+fastboot flash recovery_a skyward-uke-20261219.img
 fastboot reboot recovery
 ```
 
@@ -45,6 +47,10 @@ fastboot reboot recovery
 - **槽位 B 进不了 recovery**：bootloader 在 B 槽只启 UEFI 载荷、不看 recovery 分区。从 Windows
   回来要用 Windows 侧的工具，或 `fastboot set_active a`。
 - 别用「安装第二系统」去装 Windows：那套会写 boot 分区，会和 Mu 双系统布局打架。
+- **磁吸键盘只支持按键**：终端/编辑器/输入框可以打字，但触控板移动光标还没接；键位是 US
+  布局（中文用屏幕上的拼音键盘输入）。
+- **在线更新指向本 fork**：只有从本仓库的 Release（tag `uke-YYYYMMDD`，附件 `skyward-uke-*.img`）
+  下载才会被认出来；上游的 zip 包格式也仍兼容。
 
 ## 这台机器要了什么
 
@@ -73,7 +79,12 @@ skyward-pack recovery \
 ```
 
 `--add` 的那四个库是小米触摸服务（`libxml2` → ICU）依赖的，recovery 自带的 ramdisk 没有，
-本机也只存在 recovery 不挂载的 apex 里，所以从同一台机器的系统分区取。
+本机也只存在 recovery 不挂载的 apex 里，所以从同一台机器的系统分区取；完整构建还会 `--add`
+触摸服务与固件、`ntfs-3g` 三个文件（见 `docs/uke.md` 与 Release 说明）。
+
+发新 Release 时先把 `devices/uke.toml` 顶部的 `release_tag` 改成本次的 tag（如 `uke-20261219`）
+再打包，镜像内的更新检查靠它判断「已是最新」。关于页的署名（`By coolApk@没下雨没意思`）在
+`crates/skyward-ui/src/pages.rs`。
 
 ## 与上游的关系
 

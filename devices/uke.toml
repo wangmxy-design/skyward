@@ -1,7 +1,7 @@
 # Xiaomi Pad 7, HyperOS OS4.0.4.0.XOZCNXM (Android 17).
 # The GitHub release this image was packed for (its tag); the update
 # check compares the newest release against it.
-release_tag = "uke-20261213"
+release_tag = "uke-20261219"
 
 # Values below were read from the tablet.
 [device]
