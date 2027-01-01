@@ -1,7 +1,7 @@
 # Xiaomi Pad 7, HyperOS OS4.0.4.0.XOZCNXM (Android 17).
 # The GitHub release this image was packed for (its tag); the update
 # check compares the newest release against it.
-release_tag = "uke-20261219"
+release_tag = "uke-20270101"
 
 # Values below were read from the tablet.
 [device]
@@ -121,10 +121,11 @@ probe = "http://connect.rom.miui.com/generate_204"
 # esp and win partitions. Nothing of Skyward's is kept in that slot, so the
 # dual boot page only lists it and switches which slot the bootloader starts.
 [other_slot]
-name = "Windows 11"
+name = "macOS"
+version = "UniXNU"
 slot = "b"
 partitions = ["esp", "win"]
-# A UEFI payload is a few megabytes; the installed system's kernel is not.
+# A UEFI payload or an XNU kernel in an Android boot image is a few megabytes; the installed system's kernel is not.
 max_kernel = 16777216
 
 [update]

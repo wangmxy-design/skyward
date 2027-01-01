@@ -5,6 +5,8 @@
 
 use crate::tools;
 use anyhow::Result;
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 /// blkid is one of the commands in the ramdisk's box of them, which takes
@@ -16,6 +18,11 @@ const BLKID: &str = "blkid";
 const DUMP_EROFS: &str = "dump.erofs";
 const EROFS: &str = "erofs";
 
+/// What a UniXNU root volume begins with: a manifest of the images inside
+/// it, not a filesystem the kernel or ntfs-3g mounts.
+const SHNGROOT: &[u8; 8] = b"SHNGROOT";
+const SHNGROOT_NAME: &str = "shngroot";
+
 /// The filesystem on `device`; none where it holds nothing known, which is
 /// how a partition reads after it has been discarded.
 pub fn filesystem(device: &Path) -> Result<Option<String>> {
@@ -24,8 +31,25 @@ pub fn filesystem(device: &Path) -> Result<Option<String>> {
     if let Some(named) = named(&ran.said) {
         return Ok(Some(named));
     }
+    if let Some(magic) = read_magic(device)
+        && is_shngroot(&magic)
+    {
+        return Ok(Some(SHNGROOT_NAME.to_string()));
+    }
     let erofs = tools::find(DUMP_EROFS)?.run(&[path])?;
     Ok((erofs.status == 0).then(|| EROFS.to_string()))
+}
+
+/// The first eight bytes of `device`, where it can be read that far.
+fn read_magic(device: &Path) -> Option<[u8; 8]> {
+    let mut magic = [0u8; 8];
+    File::open(device).ok()?.read_exact(&mut magic).ok()?;
+    Some(magic)
+}
+
+/// Whether `magic` opens a UniXNU root volume.
+fn is_shngroot(magic: &[u8; 8]) -> bool {
+    magic == SHNGROOT
 }
 
 /// The filesystem blkid names in a line such as
@@ -51,5 +75,12 @@ mod tests {
     fn a_partition_blkid_makes_nothing_of_holds_no_filesystem_it_knows() {
         assert_eq!(named(""), None, "a partition it says nothing about");
         assert_eq!(named("/dev/block/dm-8: PTTYPE=\"dos\""), None, "a partition table is not a filesystem");
+    }
+
+    #[test]
+    fn a_unixnu_root_is_known_by_its_magic() {
+        assert!(is_shngroot(b"SHNGROOT"));
+        assert!(!is_shngroot(b"NTFS    "));
+        assert!(!is_shngroot(b"\0\0\0\0\0\0\0\0"));
     }
 }

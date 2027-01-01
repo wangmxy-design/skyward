@@ -82,17 +82,20 @@ the WLAN comes up anyway: this is the Wi-Fi-only tablet without a modem subsyste
 there at all. It is not the reason a bring-up fails; a missing settings file (the host driver's
 probe returning -1) and a WPSS nobody started are.
 
-## Windows in the other slot
+## The system in the other slot: Windows or macOS (UniXNU)
 
-Windows on this tablet is installed beside Android: slot B holds the Mu-Silicium UEFI payload as
-its boot image (a kernel of about 2 MB where Android's is 30 MB), and the system itself lives on
-the `esp` and `win` partitions. `[other_slot]` has the dual boot page list it and switch to it by
-the boot control's own choice of slot, both ways, without writing any boot image - the page's own
-switch would write the installed system's boot set into slot B and destroy the UEFI payload.
+A second system lives beside Android on the `esp` and `win` partitions and starts from slot B:
+Windows as the Mu-Silicium UEFI payload in `boot_b`, macOS (UniXNU) as an XNU kernel in an
+Android boot image there. `[other_slot]` makes the dual boot page list it and switch to it by the
+boot control's own choice of slot, both ways, without writing any boot image - the page's own
+switch would write the installed system's boot set into slot B and destroy that boot image.
 
-Note that a recovery is not reachable while slot B starts: the bootloader there starts the UEFI
-payload and never looks at the recovery partition, so coming back from Windows means the Windows
-side's own switch, or `fastboot set_active a`.
+`systems.rs::foreign` accepts the other slot when `esp`/`win` exist and `boot_b` is an
+`ANDROID!` image whose kernel is small (< 16 MB, where Android's own is ~30 MB). The name shown
+is read from the root volume in `win`: a `SHNGROOT` manifest means macOS / UniXNU, an NTFS boot
+sector means Windows 11; the configuration's `name`/`version` are only the fallback. Switching
+only sets the active slot, so a system in slot B can still only be left through its own
+bootloader switch or `fastboot set_active a`.
 
 ## The docked keyboard
 
@@ -143,6 +146,12 @@ write to it: the row is then mounted read-only instead, with `Read-only` beside 
 and the reason is logged. `force` on the ntfs-3g command line would write anyway and
 `remove_hiberfile` would drop the hibernation file; neither is done from the pages.
 
+macOS (UniXNU) uses the same `win` partition as its root volume, starting with the `SHNGROOT`
+manifest of its APFS component images and `.vroot` trees. `skyward-block/src/probe.rs` recognizes
+that magic as `shngroot`, and the mount page reports that the recovery cannot mount it:
+the kernel has no APFS driver and nothing here verifies the vroot trees. `esp` stays a normal
+FAT32 volume that mounts either way.
+
 ## Packing
 
 ```
@@ -150,6 +159,7 @@ skyward-pack recovery \
   --stock recovery.img \
   --binary skyward \
   --system-init system-init \
+  --icu libicu.so \
   --config devices/uke.toml \
   --font MiSansVF.ttf --mono KirkMono-Regular.ttf --mono-license KirkMono-OFL.txt \
   --add libandroidicu.so:system/lib64/libandroidicu.so \
@@ -159,9 +169,11 @@ skyward-pack recovery \
   --out skyward-uke.img
 ```
 
-The release image also adds the touch service and its three libraries (`skyward/touch/`), the
-touch firmware (`system/etc/firmware/`), and `ntfs-3g` (`mount.ntfs`, `libntfs-3g.so`,
-`libfuse-lite.so`) with `--add`. Set `release_tag` in `devices/uke.toml` to the tag of the
+Build `skyward-icu` (`cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-icu`) for
+the `libicu.so` the packer puts at `system/lib64/libicu.so`, which the C library loads for
+character handling. The release image also adds the touch service and its three libraries
+(`skyward/touch/`), the touch firmware (`system/etc/firmware/`), and `ntfs-3g` (`mount.ntfs`,
+`libntfs-3g.so`, `libfuse-lite.so`) with `--add`. Set `release_tag` in `devices/uke.toml` to the tag of the
 release being packed (`uke-YYYYMMDD`) before packing: the update check tells "up to date" by
 comparing the newest release's tag with it.
 

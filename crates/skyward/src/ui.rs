@@ -1263,6 +1263,7 @@ fn mount_other(name: &str) -> Result<()> {
                 let _ = skyward_sys::kmsg(&format!("the other slot's {name} mounts read-only only: {why}"));
             }
         }
+        "shngroot" => anyhow::bail!("{name} is the macOS (UniXNU) SHNGROOT root, which the recovery cannot mount"),
         other => anyhow::bail!("{name} holds {other:?}, which the recovery cannot mount"),
     }
     Ok(())

@@ -118,15 +118,65 @@ fn foreign(cfg: &skyward_config::OtherSlot, next: Option<Slot>) -> Result<Option
         let _ = skyward_sys::kmsg(&format!("{} holds a {kernel} byte kernel, not a UEFI payload", boot.display()));
         return Ok(None);
     }
+    // The root volume tells which system it is: UniXNU's SHNGROOT for
+    // macOS, NTFS for Windows; the configuration names anything else.
+    let (name, version) = root_named(cfg).unwrap_or_else(|| (cfg.name.clone(), cfg.version.clone()));
     let other = skyward_systems::Other {
         id: format!("other-slot-{}", cfg.slot),
-        name: cfg.name.clone(),
-        version: cfg.version.clone().unwrap_or_else(|| format!("Slot {}", slot.letter())),
+        name,
+        version: version.unwrap_or_else(|| format!("Slot {}", slot.letter())),
         size: 0,
         foreign: true,
         slot: Some(slot.letter().to_string()),
     };
     Ok(Some((other, next == Some(slot))))
+}
+
+/// The system the other slot's partitions hold, named by the first one
+/// whose first blocks say: a UniXNU root for macOS, an NTFS volume for
+/// Windows. None where neither is there, and the configuration names it.
+fn root_named(cfg: &skyward_config::OtherSlot) -> Option<(String, Option<String>)> {
+    for name in &cfg.partitions {
+        let at = Path::new("/dev/block/by-name").join(name);
+        let mut head = [0u8; 16];
+        if std::fs::File::open(&at).and_then(|mut f| f.read_exact(&mut head)).is_err() {
+            continue;
+        }
+        if let Some((named, version)) = named_by_head(&head) {
+            return Some((named.to_string(), version.map(str::to_string)));
+        }
+    }
+    None
+}
+
+/// What a root volume's first blocks name it: UniXNU's manifest magic or
+/// an NTFS boot sector's OEM id.
+fn named_by_head(head: &[u8; 16]) -> Option<(&'static str, Option<&'static str>)> {
+    if &head[..8] == b"SHNGROOT" {
+        Some(("macOS", Some("UniXNU")))
+    } else if &head[3..11] == b"NTFS    " {
+        Some(("Windows 11", None))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_other_system_is_named_by_its_root_volume() {
+        let mut shng = [0u8; 16];
+        shng[..8].copy_from_slice(b"SHNGROOT");
+        assert_eq!(named_by_head(&shng), Some(("macOS", Some("UniXNU"))));
+        let mut ntfs = [0u8; 16];
+        ntfs[3..11].copy_from_slice(b"NTFS    ");
+        assert_eq!(named_by_head(&ntfs), Some(("Windows 11", None)));
+        let mut fat = [0u8; 16];
+        fat[3..11].copy_from_slice(b"MSDOS5.0");
+        assert_eq!(named_by_head(&fat), None);
+    }
 }
 
 /// The system whose boot set is in the boot partitions.
