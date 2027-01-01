@@ -328,10 +328,7 @@ impl Inputs {
             if (direct || named) && mt && self.panel.is_none() {
                 self.wakeful.add(dev.as_raw_fd())?;
                 self.panel = Some(Panel::new(path, dev)?);
-                for w in &self.touch_writes {
-                    fs::write(&w.path, &w.value).with_context(|| format!("write {} to {}", w.value, w.path))?;
-                    skyward_sys::kmsg(&format!("wrote {} to {} for the touchscreen", w.value, w.path))?;
-                }
+                self.configure_touch()?;
             } else if typing {
                 set_nonblocking(dev.as_raw_fd()).context("make keyboard non-blocking")?;
                 self.wakeful.add(dev.as_raw_fd())?;
@@ -341,6 +338,14 @@ impl Inputs {
                 self.wakeful.add(dev.as_raw_fd())?;
                 self.buttons.push((path, dev));
             }
+        }
+        Ok(())
+    }
+
+    pub fn configure_touch(&self) -> Result<()> {
+        for w in &self.touch_writes {
+            fs::write(&w.path, &w.value).with_context(|| format!("write {} to {}", w.value, w.path))?;
+            skyward_sys::kmsg(&format!("wrote {} to {} for the touchscreen", w.value, w.path))?;
         }
         Ok(())
     }

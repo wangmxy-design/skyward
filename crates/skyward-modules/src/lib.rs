@@ -9,22 +9,29 @@ pub mod modprobe;
 /// ramdisk's modules under /lib/modules, the vendor_dlkm and vendor
 /// partitions where they are mounted, and the kernel's own modules in
 /// system_dlkm, which it also keeps in one folder.
+///
+/// A system_dlkm keeps its modules either under flatten/, as the phones
+/// this was written for do, or straight in lib/, as the OnePlus Pad 2 Pro
+/// does; whichever the partition has is taken.
 pub fn source_dir(source: &str) -> Result<PathBuf> {
     if source == "system_dlkm" {
         let keep = Path::new("/system_dlkm/lib/modules");
+        // A folder of this kernel's own whose modules sit flat is the one
+        // to read. A stock GKI tree keeps them nested under kernel/...,
+        // which the loader does not walk.
         if let Ok(release) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
             let at = keep.join(release.trim());
-            // A folder of this kernel's own whose modules sit flat is the one
-            // to read. A stock GKI tree keeps them nested under kernel/...,
-            // which the loader does not walk; the phone's flat folder is read
-            // for those.
             if at.is_dir() && !nested(&at) {
                 return Ok(at);
             }
         }
-        // No record of this kernel's name, or no folder of it: the flat
-        // folder, which is what a recovery that kept it in one folder uses.
-        return Ok(PathBuf::from("/system_dlkm/flatten/lib/modules"));
+        // The flat folder some recoveries keep their modules in, or the
+        // partition's lib/modules where it keeps them straight there.
+        let flat = Path::new("/system_dlkm/flatten/lib/modules");
+        if flat.is_dir() {
+            return Ok(flat.to_path_buf());
+        }
+        return Ok(keep.to_path_buf());
     }
     Ok(PathBuf::from(match source {
         "vendor_boot" => "/lib/modules",
@@ -46,6 +53,11 @@ fn nested(dir: &Path) -> bool {
 /// comes from the first of `dirs` that holds it, and its dependencies from
 /// that directory's modules.dep; a module the kernel already has counts as
 /// loaded. Returns the files loaded, dependencies first.
+///
+/// A dependency is looked for in every one of `dirs`, not only in the one
+/// its module came from: a vendor driver asks for a kernel module the vendor
+/// partition does not hold, as the OnePlus Pad 2 Pro's WLAN driver asks for
+/// rfkill, which lives in system_dlkm while the driver lives in vendor_dlkm.
 pub fn load(dirs: &[PathBuf], names: &[String]) -> Result<Vec<PathBuf>> {
     let mut loaded = Vec::new();
     for name in names {
@@ -58,6 +70,7 @@ pub fn load(dirs: &[PathBuf], names: &[String]) -> Result<Vec<PathBuf>> {
         for m in graph.load_order(std::slice::from_ref(&file)) {
             let path = graph
                 .resolve_path(&m)
+                .or_else(|| dirs.iter().find_map(|d| ModuleGraph::at(d).resolve_path(&m)))
                 .ok_or_else(|| anyhow!("{m} is listed in {}/modules.dep but missing", dir.display()))?;
             insmod(&path, "")?;
             loaded.push(path);
@@ -105,6 +118,12 @@ fn basename(p: &str) -> String {
 }
 
 impl ModuleGraph {
+    /// A graph that resolves its modules in `dir` alone, for looking up one
+    /// a module of another source asks for.
+    fn at(dir: &Path) -> Self {
+        ModuleGraph { base: dir.to_path_buf(), deps: BTreeMap::new() }
+    }
+
     /// Topologically ordered load list. With an empty `requested`, every module
     /// in the graph is scheduled; otherwise only the requested modules and
     /// their transitive dependencies, dependencies first.

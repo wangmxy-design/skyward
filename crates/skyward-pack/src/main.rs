@@ -56,6 +56,10 @@ enum Cmd {
         /// statically.
         #[arg(long)]
         system_init: PathBuf,
+        /// What the phone's C library asks of characters past ASCII,
+        /// skyward-icu built for the device.
+        #[arg(long)]
+        icu: PathBuf,
         /// The device configuration, devices/<codename>.toml.
         #[arg(long)]
         config: PathBuf,
@@ -130,7 +134,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, add, out } => {
+        Cmd::Recovery { stock, binary, system_init, icu, config, font, mono, mono_license, add, out } => {
             let size = partition_size(&stock)?;
             let mut img = BootImage::read(&stock)?;
             let mut rd = Ramdisk::decode(&img.ramdisk)?;
@@ -174,6 +178,9 @@ fn main() -> Result<()> {
                 #[cfg(not(unix))]
                 let mode = 0o644;
                 rd.add(at, mode, data)?;
+            }
+            if rd.find(paths::ICU).is_none() {
+                rd.add(paths::ICU, 0o644, read(&icu)?)?;
             }
             // On an unlocked device adbd keeps root when ro.secure is 0 and
             // lets any computer in without authorization when ro.adb.secure is
