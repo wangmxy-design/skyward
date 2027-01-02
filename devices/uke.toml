@@ -1,7 +1,7 @@
 # Xiaomi Pad 7, HyperOS OS4.0.4.0.XOZCNXM (Android 17).
 # The GitHub release this image was packed for (its tag); the update
 # check compares the newest release against it.
-release_tag = "uke-20270101"
+release_tag = "uke-20270102"
 
 # Values below were read from the tablet.
 [device]
@@ -34,7 +34,10 @@ max_refresh = 120
 # The touchscreen: Novatek NT36532 over SPI, behind Xiaomi's touch layer.
 # The first stage loads the panel's driver but not these.
 [modules]
-sources = ["vendor_boot", "vendor", "system_dlkm"]
+# The drivers this port needs are bundled in the recovery image itself
+# (/skyward/modules) so the recovery does not depend on the installed
+# system's vendor or system_dlkm partitions being there.
+sources = ["image"]
 load = ["xiaomi_touch", "nt36532_touch", "nanosic_driver"]
 
 # The controller hands raw THP frames to the phone's own touch service,
@@ -51,11 +54,12 @@ writes = [{ path = "/sys/class/touch/touch_dev/enable_touch_raw", value = "0" }]
 # The folders the touch service writes its state to, as the phone's init
 # makes them before it starts.
 [[service]]
-path = "/vendor/bin/sh"
+path = "/system/bin/sh"
 args = ["-c", "mkdir -p /tmp/vendor/mqsas_common /tmp/vendor/touch /tmp/vendor/touch_state /mnt/vendor/persist/touch"]
 oneshot = true
 user = "root"
 groups = ["root"]
+libraries = ["/system/lib64"]
 
 # The touch service: Xiaomi's touch feature HAL, which reads the raw frames
 # from /dev/xiaomi-touch and reports the touches. It starts once the panel's
@@ -64,7 +68,7 @@ groups = ["root"]
 # partition's own folder is not there.
 [[service]]
 path = "/skyward/touch/vendor.xiaomi.hw.touchfeature-service"
-libraries = ["/skyward/touch/lib64", "/system/lib64", "/vendor/lib64", "/odm/lib64"]
+libraries = ["/skyward/touch/lib64", "/skyward/libs", "/system/lib64"]
 ready_service = "vendor.xiaomi.hw.touchfeature.ITouchFeature/default"
 user = "root"
 groups = ["root", "system", "input"]
@@ -82,9 +86,9 @@ mounted = ["persist"]
 # What the phone's own init runs once the system has finished starting, so
 # the CPU clusters are handed to WALT and idle CPUs may power down.
 [[service]]
-path = "/vendor/bin/sh"
-args = ["/vendor/bin/init.kernel.post_boot.sh"]
-libraries = ["/system/lib64", "/vendor/lib64"]
+path = "/system/bin/sh"
+args = ["/skyward/scripts/init.kernel.post_boot.sh"]
+libraries = ["/system/lib64"]
 oneshot = true
 user = "root"
 groups = ["root", "system", "wakelock", "graphics"]
@@ -97,7 +101,7 @@ modules = ["rfkill", "qca_cld3_qca6750"]
 # /vendor/firmware, where the WLAN driver reads its settings from; put them
 # where the loader looks first instead, from the vendor partition's own copy.
 firmware = [
-    { name = "wlan/qca_cld/qca6750/WCNSS_qcom_cfg.ini", path = "/vendor/etc/wifi/qca6750/WCNSS_qcom_cfg.ini" },
+    { name = "wlan/qca_cld/qca6750/WCNSS_qcom_cfg.ini", path = "/skyward/wlan/WCNSS_qcom_cfg.ini" },
     # The factory address the installed system's own host driver uses, kept
     # in the persist partition; without it the driver makes one of its own.
     { name = "wlan/qca_cld/qca6750/wlan_mac.bin", path = "/mnt/vendor/persist/wlan/wlan_mac.bin", optional = true },
@@ -111,9 +115,13 @@ writes = [
     { path = "/sys/kernel/icnss/wpss_boot", value = "1" },
 ]
 interface = "wlan0"
-supplicant = "/vendor/bin/hw/wpa_supplicant"
-libraries = ["/system/lib64", "/vendor/lib64"]
+supplicant = "/skyward/wlan/wpa_supplicant"
+libraries = ["/skyward/libs", "/system/lib64"]
 service = "android.hardware.wifi.supplicant.ISupplicant/default"
+# The same supplicant also registers Qualcomm's vendor interface; the
+# service directory has to be told of it when the installed system's own
+# descriptions are not there.
+extra_services = ["vendor.qti.hardware.wifi.supplicant.ISupplicantVendor/default"]
 probe = "http://connect.rom.miui.com/generate_204"
 
 # Windows 11 on this tablet is installed beside Android: slot B holds the

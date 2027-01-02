@@ -4,8 +4,10 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-/// Where the phone's own partitions keep the table.
-pub const FILES: [&str; 2] = ["/vendor/etc/fstab.qcom", "/odm/etc/fstab.qcom"];
+/// Where the phone's own partitions keep the table, and the copy the
+/// recovery image carries so it can mount the partitions it uses when the
+/// installed system's partitions are not there.
+pub const FILES: [&str; 3] = ["/vendor/etc/fstab.qcom", "/odm/etc/fstab.qcom", "/skyward/etc/fstab.qcom"];
 
 /// One filesystem the phone knows about.
 #[derive(Debug, Clone, PartialEq, Eq)]

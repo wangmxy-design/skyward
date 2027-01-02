@@ -1170,7 +1170,16 @@ fn read_mounts(services: &[Service], other: &[String]) -> Result<Vec<skyward_ui:
     let props = skyward_info::installed_props(slot)?;
     let services: Vec<&Service> = services.iter().filter(|s| s.runs_on(&props)).collect();
     let mut rows = Vec::new();
-    for base in skyward_vab::slot_bases(slot)? {
+    // With the installed system wiped, super holds no partitions to list:
+    // the other system's partitions are still shown.
+    let bases = match skyward_vab::slot_bases(slot) {
+        Ok(bases) => bases,
+        Err(e) => {
+            let _ = skyward_sys::kmsg(&format!("the slot's partitions are not read: {e:#}"));
+            Vec::new()
+        }
+    };
+    for base in bases {
         let point = skyward_vab::mount_point(&base);
         let name = format!("{base}{}", slot.suffix());
         let mounted = shown.iter().find(|m| m.partition == name);

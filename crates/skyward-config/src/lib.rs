@@ -149,6 +149,11 @@ pub struct Wlan {
     /// which the directory takes only from a program the running system
     /// describes.
     pub service: String,
+    /// Other services the same program registers, which the service
+    /// directory has to be told of as well where the installed system's
+    /// own descriptions are not there.
+    #[serde(default)]
+    pub extra_services: Vec<String>,
     /// The page the stock system asks over plain HTTP to tell whether a
     /// network reaches the internet, which answers 204 with nothing.
     pub probe: String,

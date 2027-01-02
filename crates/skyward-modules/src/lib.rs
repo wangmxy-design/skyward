@@ -14,6 +14,11 @@ pub mod modprobe;
 /// this was written for do, or straight in lib/, as the OnePlus Pad 2 Pro
 /// does; whichever the partition has is taken.
 pub fn source_dir(source: &str) -> Result<PathBuf> {
+    // The modules kept in the recovery image's own ramdisk, so the drivers
+    // it needs do not depend on the installed system's partitions.
+    if source == "image" {
+        return Ok(PathBuf::from("/skyward/modules"));
+    }
     if source == "system_dlkm" {
         let keep = Path::new("/system_dlkm/lib/modules");
         // A folder of this kernel's own whose modules sit flat is the one

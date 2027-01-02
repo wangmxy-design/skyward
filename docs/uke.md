@@ -116,6 +116,37 @@ the MCU's firmware version and reports HID devices: `Xiaomi Keyboard`, `Xiaomi M
 - The touchpad's cursor is not wired: only the keyboard's keys work. Chinese text still comes
   from the on-screen pinyin keyboard.
 
+## Self-contained image (no installed system needed)
+
+`uke-20270102` on carries everything the recovery uses itself, so wiping Android and keeping only
+this recovery (or putting Windows / macOS alone on the tablet) still boots and works:
+
+- `[modules] sources = ["image"]` loads the drivers from `/skyward/modules` in the ramdisk. 42
+  modules from the stock `vendor` / `system_dlkm` module sets, with their `modules.dep` merged:
+  `msm_drm` (display), `xiaomi_touch` / `nt36532_touch` (touch), `nanosic_driver` (keyboard),
+  `qti_battery_charger` / `charger_partition` (charging), `qca_cld3_qca6750` / `icnss2` / `rfkill`
+  and their dependencies (WLAN).
+- `/skyward/wlan/wpa_supplicant` and its 16 missing shared libraries in `/skyward/libs`,
+  `/skyward/wlan/WCNSS_qcom_cfg.ini`, and `post_boot` scripts under `/skyward/scripts` rewritten to
+  use `/system/bin/sh` and `/skyward/scripts/...`. The touch service's `/odm` resources
+  (`libtouchreport.so`, `touch/*.xml|json`, tflite models, panel firmware) are added under
+  `vendor/odm/...` (the ramdisk's `/odm/*` entries are symlinks to `/vendor/odm/*`).
+- `/skyward/etc/fstab.qcom` is a bundled copy of the stock fstab, used where `/vendor/etc/fstab.qcom`
+  is absent, so `modem` (WLAN firmware) and `persist` (MAC) still mount.
+- `Wlan.extra_services` lets a supplicant register its vendor interface
+  (`vendor.qti.hardware.wifi.supplicant.ISupplicantVendor/default`) with the service directory when
+  the installed system's own VINTF descriptions are not there.
+- `prepare` / `bring_up` keep going when `super` cannot be mounted: modules load, firmware and
+  persist mount, the image's own services start, and the recovery's boot control
+  (`ctl.start vendor.boot-qti`) is used for the slot. Properties read from the installed system
+  fall back to the boot properties; keys/vendor steps are skipped.
+- `read_mounts` still lists `[other_slot]` partitions when `slot_bases` fails.
+
+The mount page, backups, decrypt and other `/data` pages have nothing to show without Android.
+Raw needed files and the pack command live outside the repo (`_skyward/selfcontained`,
+`_skyward/pack-selfcontained.sh`); the packed image is 71.7 MB in the ramdisk, leaving about
+31.6 MB free in the 100 MB `recovery` partition.
+
 ## Updates from this fork
 
 `skyward-net/src/github.rs` asks `api.github.com/repos/wangmxy-design/skyward/releases/latest`
@@ -172,8 +203,9 @@ skyward-pack recovery \
 Build `skyward-icu` (`cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-icu`) for
 the `libicu.so` the packer puts at `system/lib64/libicu.so`, which the C library loads for
 character handling. The release image also adds the touch service and its three libraries
-(`skyward/touch/`), the touch firmware (`system/etc/firmware/`), and `ntfs-3g` (`mount.ntfs`,
-`libntfs-3g.so`, `libfuse-lite.so`) with `--add`. Set `release_tag` in `devices/uke.toml` to the tag of the
+(`skyward/touch/`), the touch firmware (`system/etc/firmware/`), `ntfs-3g` (`mount.ntfs`,
+`libntfs-3g.so`, `libfuse-lite.so`), and the bundled modules, libraries, WLAN files, scripts and
+`/odm` touch resources listed under "Self-contained image" with `--add`. Set `release_tag` in `devices/uke.toml` to the tag of the
 release being packed (`uke-YYYYMMDD`) before packing: the update check tells "up to date" by
 comparing the newest release's tag with it.
 

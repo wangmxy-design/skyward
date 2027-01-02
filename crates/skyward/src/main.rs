@@ -577,10 +577,20 @@ fn load_modules(cfg: &DeviceConfig, names: &[String]) -> Result<Vec<PathBuf>> {
 /// be made out, the phone's devices are up before that is said.
 #[cfg(target_os = "android")]
 fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Found>) -> Result<()> {
-    let nodes = skyward_sys::ueventd::apply()?;
-    skyward_sys::kmsg(&format!("{nodes} device nodes given the owner their phone describes"))?;
-    let props = skyward_info::installed_props(slot)?;
-    adopt_installed_version(&props)?;
+    match skyward_sys::ueventd::apply() {
+        Ok(nodes) => skyward_sys::kmsg(&format!("{nodes} device nodes given the owner their phone describes"))?,
+        Err(e) => skyward_sys::kmsg(&format!("device nodes left as the kernel made them: {e:#}"))?,
+    }
+    let props = match skyward_info::installed_props(slot) {
+        Ok(props) => props,
+        Err(e) => {
+            skyward_sys::kmsg(&format!("the installed system's properties are not read: {e:#}"))?;
+            std::collections::HashMap::new()
+        }
+    };
+    if let Err(e) = adopt_installed_version(&props) {
+        skyward_sys::kmsg(&format!("the installed system's build version is not adopted: {e:#}"))?;
+    }
     // Without logd the phone's own programs still run, and only what they
     // log is lost, so why it did not start goes to the kernel log.
     if let Some(logd) = &cfg.logd
@@ -593,12 +603,16 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     // in folders of its own unless told to pass on what it does not find
     // there to ueventd, which looks in the recovery's firmware folders.
     std::fs::write(FIRMWARE_FALLBACK, "1").with_context(|| format!("write 1 to {FIRMWARE_FALLBACK}"))?;
-    if let Some(firmware) = &cfg.firmware {
-        mount_firmware(&firmware.partition)?;
+    if let Some(firmware) = &cfg.firmware
+        && let Err(e) = mount_firmware(&firmware.partition)
+    {
+        skyward_sys::kmsg(&format!("the firmware partition {} is not mounted: {e:#}", firmware.partition))?;
     }
     for name in &cfg.partitions.mounted {
-        let at = skyward_block::fstab::mount(name)?;
-        skyward_sys::kmsg(&format!("{name} is mounted on {}", at.display()))?;
+        match skyward_block::fstab::mount(name) {
+            Ok(at) => skyward_sys::kmsg(&format!("{name} is mounted on {}", at.display()))?,
+            Err(e) => skyward_sys::kmsg(&format!("{name} is not mounted: {e:#}"))?,
+        }
     }
     if !cfg.partitions.unshadow.is_empty() {
         let back = unshadow(&cfg.partitions.unshadow)?;
@@ -636,8 +650,11 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     let programs = || services.iter().map(|p| &p.service).chain(&key_programs);
     let hardware: Vec<String> = programs().filter_map(|s| s.ready_hardware_service.clone()).collect();
     if !hardware.is_empty() {
-        secure::prepare_hardware_directory(&hardware)?;
-        skyward_sys::kmsg("the directory for the phone's hardware services can run")?;
+        if let Err(e) = secure::prepare_hardware_directory(&hardware) {
+            skyward_sys::kmsg(&format!("the directory for the phone's hardware services is not prepared: {e:#}"))?;
+        } else {
+            skyward_sys::kmsg("the directory for the phone's hardware services can run")?;
+        }
     }
     // A program that registers with the service directory needs the
     // directory to know the phone describes what it registers, and so does
@@ -649,7 +666,7 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     if found.as_deref().is_ok_and(keys::serves_elements) {
         registering.push(skyward_omapi::SERVICE.to_string());
     }
-    registering.extend(cfg.wlan.iter().map(|w| w.service.clone()));
+    registering.extend(cfg.wlan.iter().flat_map(|w| std::iter::once(w.service.clone()).chain(w.extra_services.iter().cloned())));
     // A program may register more than the recovery waits for, as the
     // WLAN's supplicant registers its maker's own service beside
     // Android's, and ends where the directory turns one of them away. So
@@ -658,15 +675,31 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     let mut told = registering.clone();
     told.extend(described.into_iter().filter(|name| !registering.contains(name)));
     if !told.is_empty() {
-        secure::publish_descriptions(&told)?;
-        skyward_sys::kmsg(&format!("the service directory is told of {} of the phone's own services", told.len()))?;
+        match secure::publish_descriptions(&told) {
+            Ok(()) => skyward_sys::kmsg(&format!("the service directory is told of {} of the phone's own services", told.len()))?,
+            Err(e) => skyward_sys::kmsg(&format!("the service directory is told none of the phone's own services: {e:#}"))?,
+        }
     }
-    let libraries = secure::libraries()?;
+    let libraries = match secure::libraries() {
+        Ok(libraries) => libraries,
+        Err(e) => {
+            skyward_sys::kmsg(&format!("the vendor interface's libraries are not open: {e:#}"))?;
+            None
+        }
+    };
     if let Some(dir) = &libraries {
         skyward_sys::kmsg(&format!("the phone's own libraries are at {}", dir.display()))?;
     }
-    services::start(&services, libraries.as_deref())?;
-    let steps = found.context("make out from the phone's partitions how its keys are used")?;
+    if let Err(e) = services::start(&services, libraries.as_deref()) {
+        skyward_sys::kmsg(&format!("the configured services did not all start: {e:#}"))?;
+    }
+    let steps = match found {
+        Ok(steps) => steps,
+        Err(e) => {
+            skyward_sys::kmsg(&format!("the phone's keys are not brought up: {e:#}"))?;
+            return Ok(());
+        }
+    };
     for line in keys::describe(&steps) {
         skyward_sys::kmsg(&format!("for the phone's keys: {}", line.replace("\n  ", ", ")))?;
     }
@@ -988,6 +1021,10 @@ fn recovery() -> Result<()> {
 /// reason goes to the kernel log instead.
 #[cfg(target_os = "android")]
 fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<Vec<skyward_config::Service>> {
+    // A recovery that runs with the installed system wiped has no super to
+    // map: it still brings up what the image itself carries (its modules,
+    // firmware and services), so only the installed system's own parts are
+    // given up.
     match skyward_vab::mount_partitions(slot) {
         Ok(mounts) => {
             for d in &mounts.damaged {
@@ -996,21 +1033,27 @@ fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<Vec<skyward_co
             for m in &mounts.partitions {
                 skyward_sys::kmsg(&format!("mounted {} on {} ({})", m.partition, m.mount_point.display(), m.filesystem))?;
             }
-            let found = secure::libraries().and_then(|libraries| keys::found(slot, libraries.as_deref()));
-            let steps = found.as_ref().ok().and_then(|found| found.steps.as_deref().ok());
-            let programs = steps.map(keys::programs).unwrap_or_default();
-            // Without them the screen still shows and the keys still work,
-            // so this reason goes to the kernel log as well.
-            if let Err(e) = bring_up(cfg, slot, found) {
-                skyward_sys::kmsg(&format!("devices not brought up: {e:#}"))?;
-            }
-            Ok(programs)
         }
         Err(e) => {
             skyward_sys::kmsg(&format!("partitions not mounted: {e:#}"))?;
-            Ok(Vec::new())
+            // With no installed system's partitions, the boot control the
+            // recovery image carries takes over its own.
+            if let Err(e) = skyward_sys::set_prop("ctl.start", "vendor.boot-qti") {
+                skyward_sys::kmsg(&format!("the recovery's boot control is not started: {e:#}"))?;
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
         }
     }
+    let found = secure::libraries().and_then(|libraries| keys::found(slot, libraries.as_deref()));
+    let steps = found.as_ref().ok().and_then(|found| found.steps.as_deref().ok());
+    let programs = steps.map(keys::programs).unwrap_or_default();
+    // Without them the screen still shows and the keys still work, so this
+    // reason goes to the kernel log as well.
+    if let Err(e) = bring_up(cfg, slot, found) {
+        skyward_sys::kmsg(&format!("devices not brought up: {e:#}"))?;
+    }
+    Ok(programs)
 }
 
 fn info(config: &str) -> Result<()> {
